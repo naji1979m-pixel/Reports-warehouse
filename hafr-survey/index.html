@@ -648,20 +648,25 @@ async function pHash(blob){
     while(x0<x1 && colBar(x0)) x0++; while(x1>x0 && colBar(x1)) x1--; while(y0<y1 && rowBar(y0)) y0++; while(y1>y0 && rowBar(y1)) y1--;
     const mx=Math.round((x1-x0)*0.02), my=Math.round((y1-y0)*0.02); x0+=mx; x1-=mx; y0+=my; y1-=my;
     if(x1-x0<16 || y1-y0<16){ x0=0; y0=0; x1=W-1; y1=H-1; }
+    /* لقطات الشاشة والأوراق (غالبها أبيض بنفس التصميم) تتشابه ولو اختلف محتواها، فلا تُعد مكررة إلا إذا كانت نفس الصورة تماماً */
+    let lw=0, ln=0; for(let y=y0;y<=y1;y+=4) for(let x=x0;x<=x1;x+=4){ ln++; const i=(y*W+x)*4; if(D[i]>=215&&D[i+1]>=215&&D[i+2]>=215) lw++; }
+    const isDoc = lw >= ln*0.5;
     const N=32, a=document.createElement('canvas'); a.width=128; a.height=128; const ax=a.getContext('2d'); ax.imageSmoothingEnabled=true; ax.imageSmoothingQuality='high'; ax.drawImage(s,x0,y0,x1-x0+1,y1-y0+1,0,0,128,128);
     const c=document.createElement('canvas'); c.width=N; c.height=N; const cx=c.getContext('2d',{willReadFrequently:true}); cx.imageSmoothingEnabled=true; cx.imageSmoothingQuality='high'; cx.drawImage(a,0,0,N,N);
     const d=cx.getImageData(0,0,N,N).data, g=new Float64Array(N*N); for(let i=0;i<N*N;i++) g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;
     const K=8, cs=[]; for(let u=0;u<K;u++){ cs[u]=new Float64Array(N); for(let x=0;x<N;x++) cs[u][x]=Math.cos((2*x+1)*u*Math.PI/(2*N)); }
     const F=[]; for(let u=0;u<K;u++) for(let v=0;v<K;v++){ let sum=0; for(let y=0;y<N;y++){ const cy=cs[u][y]; for(let x=0;x<N;x++) sum+=g[y*N+x]*cy*cs[v][x]; } F.push(sum); }
     const med=F.slice(1).sort((p,q)=>p-q)[31];
-    let hex='d', nib=0, nb=0; for(let i=0;i<64;i++){ nib=(nib<<1)|(i>0 && F[i]>med?1:0); if(++nb===4){ hex+=nib.toString(16); nib=0; nb=0; } }
+    let hex=isDoc?'D':'p', nib=0, nb=0; for(let i=0;i<64;i++){ nib=(nib<<1)|(i>0 && F[i]>med?1:0); if(++nb===4){ hex+=nib.toString(16); nib=0; nb=0; } }
     return hex;
   }catch(_){ return null; }
 }
 function hamm(a,b){ if(!a||!b||a.length!==17||b.length!==17) return 999; let n=0; for(let i=1;i<17;i+=8){ let v=(parseInt(a.slice(i,i+8),16)^parseInt(b.slice(i,i+8),16))>>>0; while(v){ v&=v-1; n++; } } return n; }
 /* البصمات القديمة (الإصدار الأول) تُعاد حسابها؛ والبصمات بلا تفاصيل لا تُقارن */
-function okHash(h){ if(!h||h.length!==17||h[0]!=='d') return false; let n=0; for(let i=1;i<17;i+=8){ let v=parseInt(h.slice(i,i+8),16)>>>0; while(v){ v&=v-1; n++; } } return n>=12 && n<=52; }
+function okHash(h){ if(!h||h.length!==17||!'dpD'.includes(h[0])) return false; let n=0; for(let i=1;i<17;i+=8){ let v=parseInt(h.slice(i,i+8),16)>>>0; while(v){ v&=v-1; n++; } } return n>=12 && n<=52; }
 const PH_MAX=7; /* فرق 7 بت أو أقل = نفس الصورة؛ الصور المختلفة لنفس المكان تبعد عادة 10 بت فأكثر */
+/* هل الصورتان نفس الصورة؟ لقطات الشاشة والأوراق (D) لا تُطابق إلا نفسها تقريباً بالضبط */
+function sameImg(a,b){ const da=a[0]==='D', db=b[0]==='D'; if(da!==db) return false; return hamm(a,b) <= (da?1:PH_MAX); }
 let PHI=null, PHI_SIG='';
 function photoIndex(){
   let cnt=0, last=''; S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(okHash(m.phash)){ cnt++; if((m.created_at||'')>last) last=m.created_at||''; } }));
@@ -672,7 +677,7 @@ function photoIndex(){
   items.forEach((it,i)=>{ for(let k=0;k<8;k++){ const key=k+it.m.phash.slice(1+k*2,3+k*2); let a=buckets.get(key); if(!a) buckets.set(key,a=[]); a.push(i); } });
   buckets.forEach(arr=>{ if(arr.length<2 || arr.length>400) return;
     for(let a=0;a<arr.length;a++) for(let b=a+1;b<arr.length;b++){ const i=arr[a], j=arr[b]; if(f(i)===f(j)) continue;
-      if(items[i].v.id!==items[j].v.id && hamm(items[i].m.phash, items[j].m.phash)<=PH_MAX) par[f(i)]=f(j); } });
+      if(items[i].v.id!==items[j].v.id && sameImg(items[i].m.phash, items[j].m.phash)) par[f(i)]=f(j); } });
   const G=new Map(); items.forEach((it,i)=>{ const r=f(i); let a=G.get(r); if(!a) G.set(r,a=[]); a.push(it); });
   const groups=[...G.values()].filter(g=>new Set(g.map(x=>x.v.id)).size>1)
     .sort((a,b)=>b.length-a.length);
@@ -682,7 +687,7 @@ function photoIndex(){
   /* نفس الصورة مكررة داخل المعاينة نفسها (مثل الحفظ مرتين): تُعلَّم النسخ الزائدة بعد الأولى */
   const sameExtra=new Map();
   S.visits.forEach(v=>{ const ims=(v.media||[]).filter(m=>m.type!=='video' && okHash(m.phash)).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
-    for(let a=1;a<ims.length;a++) for(let b=0;b<a;b++){ if(!sameExtra.has(ims[b].id) && hamm(ims[a].phash,ims[b].phash)<=PH_MAX){ sameExtra.set(ims[a].id, ims[b].id); break; } } });
+    for(let a=1;a<ims.length;a++) for(let b=0;b<a;b++){ if(!sameExtra.has(ims[b].id) && sameImg(ims[a].phash,ims[b].phash)){ sameExtra.set(ims[a].id, ims[b].id); break; } } });
   PHI={groups, byMedia, byVisit, noHash, sameExtra}; PHI_SIG=sig; return PHI;
 }
 /* فحص الصور قبل الحفظ: يجهّز الصورة المصغرة وبصمتها ويقارنها بصور المعاينات الأخرى */
@@ -694,8 +699,8 @@ async function dupCheckFiles(files, visitId){
     if(!(f.type||'').startsWith('image/')) continue;
     if(f._ph===undefined){ f._tile = await makeTile(f); f._ph = f._tile? await pHash(f._tile) : null; }
     if(!okHash(f._ph)) continue;
-    const m=pool2.filter(o=>hamm(o.m.phash,f._ph)<=PH_MAX).map(o=>o.v);
-    const inBatch=batch.some(h=>hamm(h,f._ph)<=PH_MAX);
+    const m=pool2.filter(o=>sameImg(o.m.phash,f._ph)).map(o=>o.v);
+    const inBatch=batch.some(h=>sameImg(h,f._ph));
     if(m.length || inBatch) hits.push({file:f, visits:[...new Map(m.map(v=>[v.id,v])).values()], inBatch});
     batch.push(f._ph);
   }
@@ -810,7 +815,7 @@ const DB = {
       if(f._mid && v.media.some(m=>m.id===f._mid)) continue;
       if((f.type||'').startsWith('image/')){
         if(f._ph===undefined){ f._tile=await makeTile(f); f._ph=f._tile? await pHash(f._tile) : null; }
-        if(okHash(f._ph) && v.media.some(m=>okHash(m.phash) && hamm(m.phash,f._ph)<=PH_MAX)) continue;
+        if(okHash(f._ph) && v.media.some(m=>okHash(m.phash) && sameImg(m.phash,f._ph))) continue;
       }
       const m = await this.addMedia(v.id, f); f._mid=m.id; v.media.push(m);
     }
@@ -1157,8 +1162,19 @@ function districtStats(list, gov, onlyDist){
 
 /* ================== لوحة الإنجاز ================== */
 let map, mapLayer;
+/* الصور المعلَّمة بالبصمة السابقة (d) تُعاد حسابها تلقائياً بالطريقة الأدق، ثم يُحدَّث التنبيه */
+let VERIFY_RUN=false;
+async function verifyFlagged(){
+  if(VERIFY_RUN || !can.edit()) return; const PI=photoIndex();
+  const ids=new Set([...PI.byMedia.keys(), ...PI.sameExtra.keys()]); const list=[];
+  S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(ids.has(m.id) && m.phash && m.phash[0]==='d') list.push(m); }));
+  if(!list.length) return; VERIFY_RUN=true;
+  try{ const urls=await DB.tileUrls(list);
+    await pool(list, 6, async(m,i)=>{ try{ const u=urls[i]; if(!u) return; const blob= MODE==='cloud'? await (await fetch(u.url)).blob() : (m.thumb||m.blob); const t=u.tile? blob : await makeTile(blob); const h=await pHash(t); if(h) await DB.setPhash(m,h); }catch(_){} });
+  } finally { VERIFY_RUN=false; PHI=null; render(); }
+}
 function renderDupAlert(){
-  const box=$('#dupAlert'); if(!box) return; const PI=photoIndex();
+  const box=$('#dupAlert'); if(!box) return; const PI=photoIndex(); setTimeout(verifyFlagged, 500);
   const nVis=PI.byVisit.size, nImg=PI.byMedia.size;
   if(!PI.groups.length){ box.hidden=true; return; }
   box.hidden=false; box.className='dup-alert';
@@ -1657,6 +1673,7 @@ async function delMediaLogged(v, list){
 }
 async function openDetail(id){
   const v = S.visits.find(x=>x.id===id); if(!v) return;
+  setTimeout(verifyFlagged, 300);
   if(MODE==='cloud' && v.raw_text===undefined){ try{ const {data}=await sb.from('survey_visits').select('raw_text').eq('id',id).maybeSingle(); v.raw_text=data?.raw_text||''; }catch(_){ v.raw_text=''; } }
   const work = {...v}; const newFiles=[];
   $('#dTitle').textContent = `معاينة ${v.hesr_no? 'حصر '+v.hesr_no : ''} · ${fmtD(v.visit_date)}`;

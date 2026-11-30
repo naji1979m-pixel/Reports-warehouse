@@ -134,3 +134,9 @@ grant execute on function survey_can_upload() to authenticated;
 
 -- ===== البحث في جميع أعمدة التقرير الشامل =====
 alter table survey_comprehensive add column if not exists data jsonb;
+
+-- ===== كشف الصور المكررة =====
+alter table survey_media add column if not exists phash text;
+drop policy if exists md_upd on survey_media;
+create policy md_upd on survey_media for update using (survey_role() in ('admin','editor'));
+grant update on survey_media to authenticated;

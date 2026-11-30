@@ -146,3 +146,30 @@ drop policy if exists md_del on survey_media;
 create policy md_del on survey_media for delete using (survey_role() in ('admin','editor'));
 drop policy if exists sm_del on storage.objects;
 create policy sm_del on storage.objects for delete using (bucket_id = 'survey-media' and survey_role() in ('admin','editor'));
+
+-- ===== المعاينات الواردة: طلبات فردية وبيانات =====
+create table if not exists survey_requests (
+  id uuid primary key, kind text not null default 'single', ref_no text, source text, party text, letter_no text,
+  received date, due date, subject text, notes text, file_name text, file_path text,
+  sent_at date, sent_by text, created_by text, created_at timestamptz default now()
+);
+create table if not exists survey_request_items (
+  id uuid primary key, request_id uuid references survey_requests(id) on delete cascade, seq int,
+  hesr_no text, meter_no text, account_no text, district text, governorate text, lat double precision, lng double precision,
+  extra jsonb, visit_id uuid references survey_visits(id) on delete set null, status text default 'pending', note text,
+  done_at timestamptz, created_at timestamptz default now()
+);
+create index if not exists survey_request_items_req on survey_request_items(request_id);
+alter table survey_requests enable row level security;
+alter table survey_request_items enable row level security;
+drop policy if exists rq_sel on survey_requests; drop policy if exists rq_ins on survey_requests; drop policy if exists rq_upd on survey_requests; drop policy if exists rq_del on survey_requests;
+create policy rq_sel on survey_requests for select using (survey_role() is not null);
+create policy rq_ins on survey_requests for insert with check (survey_role() in ('admin','editor'));
+create policy rq_upd on survey_requests for update using (survey_role() in ('admin','editor'));
+create policy rq_del on survey_requests for delete using (survey_role() = 'admin');
+drop policy if exists ri_sel on survey_request_items; drop policy if exists ri_ins on survey_request_items; drop policy if exists ri_upd on survey_request_items; drop policy if exists ri_del on survey_request_items;
+create policy ri_sel on survey_request_items for select using (survey_role() is not null);
+create policy ri_ins on survey_request_items for insert with check (survey_role() in ('admin','editor'));
+create policy ri_upd on survey_request_items for update using (survey_role() in ('admin','editor'));
+create policy ri_del on survey_request_items for delete using (survey_role() in ('admin','editor'));
+grant select, insert, update, delete on survey_requests, survey_request_items to authenticated;

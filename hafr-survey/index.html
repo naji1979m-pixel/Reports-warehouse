@@ -636,29 +636,40 @@ async function makeTile(src, W=640, H=476){
   }catch(e){ return null; }
 }
 /* ===== كشف الصور المكررة: بصمة الصورة (dHash 64 بت) من الصورة المصغرة الموحّدة ===== */
+/* بصمة الصورة v2: تُقص الحواف البيضاء (إطار الصورة المصغرة) ثم بصمة DCT (64 بت) تتحمل ضغط الواتساب وتصغير الحجم */
 async function pHash(blob){
   try{
-    const bm=await createImageBitmap(blob);
-    const a=document.createElement('canvas'); a.width=72; a.height=64; const ax=a.getContext('2d'); ax.imageSmoothingEnabled=true; ax.imageSmoothingQuality='high'; ax.drawImage(bm,0,0,72,64); bm.close&&bm.close();
-    const c=document.createElement('canvas'); c.width=9; c.height=8; const x=c.getContext('2d'); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; x.drawImage(a,0,0,9,8);
-    const d=x.getImageData(0,0,9,8).data, g=i=>d[i]*.299+d[i+1]*.587+d[i+2]*.114;
-    let bits=''; for(let y=0;y<8;y++) for(let i=0;i<8;i++){ const p=(y*9+i)*4; bits += g(p)>g(p+4)?'1':'0'; }
-    let hex=''; for(let k=0;k<64;k+=4) hex+=parseInt(bits.slice(k,k+4),2).toString(16);
+    const bm=await createImageBitmap(blob); const W=bm.width, H=bm.height;
+    const s=document.createElement('canvas'); s.width=W; s.height=H; const sx=s.getContext('2d',{willReadFrequently:true}); sx.drawImage(bm,0,0); bm.close&&bm.close();
+    const D=sx.getImageData(0,0,W,H).data, white=(x,y)=>{ const i=(y*W+x)*4; return D[i]>=238&&D[i+1]>=238&&D[i+2]>=238; };
+    const colBar=x=>{ let w=0,n=0; for(let y=0;y<H;y+=3){ n++; if(white(x,y)) w++; } return w>=n*0.97; };
+    const rowBar=y=>{ let w=0,n=0; for(let x=0;x<W;x+=3){ n++; if(white(x,y)) w++; } return w>=n*0.97; };
+    let x0=0,x1=W-1,y0=0,y1=H-1;
+    while(x0<x1 && colBar(x0)) x0++; while(x1>x0 && colBar(x1)) x1--; while(y0<y1 && rowBar(y0)) y0++; while(y1>y0 && rowBar(y1)) y1--;
+    const mx=Math.round((x1-x0)*0.02), my=Math.round((y1-y0)*0.02); x0+=mx; x1-=mx; y0+=my; y1-=my;
+    if(x1-x0<16 || y1-y0<16){ x0=0; y0=0; x1=W-1; y1=H-1; }
+    const N=32, a=document.createElement('canvas'); a.width=128; a.height=128; const ax=a.getContext('2d'); ax.imageSmoothingEnabled=true; ax.imageSmoothingQuality='high'; ax.drawImage(s,x0,y0,x1-x0+1,y1-y0+1,0,0,128,128);
+    const c=document.createElement('canvas'); c.width=N; c.height=N; const cx=c.getContext('2d',{willReadFrequently:true}); cx.imageSmoothingEnabled=true; cx.imageSmoothingQuality='high'; cx.drawImage(a,0,0,N,N);
+    const d=cx.getImageData(0,0,N,N).data, g=new Float64Array(N*N); for(let i=0;i<N*N;i++) g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;
+    const K=8, cs=[]; for(let u=0;u<K;u++){ cs[u]=new Float64Array(N); for(let x=0;x<N;x++) cs[u][x]=Math.cos((2*x+1)*u*Math.PI/(2*N)); }
+    const F=[]; for(let u=0;u<K;u++) for(let v=0;v<K;v++){ let sum=0; for(let y=0;y<N;y++){ const cy=cs[u][y]; for(let x=0;x<N;x++) sum+=g[y*N+x]*cy*cs[v][x]; } F.push(sum); }
+    const med=F.slice(1).sort((p,q)=>p-q)[31];
+    let hex='d', nib=0, nb=0; for(let i=0;i<64;i++){ nib=(nib<<1)|(i>0 && F[i]>med?1:0); if(++nb===4){ hex+=nib.toString(16); nib=0; nb=0; } }
     return hex;
   }catch(_){ return null; }
 }
-function hamm(a,b){ let n=0; for(let i=0;i<16;i+=8){ let v=(parseInt(a.slice(i,i+8),16)^parseInt(b.slice(i,i+8),16))>>>0; while(v){ v&=v-1; n++; } } return n; }
-/* بصمات بلا تفاصيل (صورة سوداء أو بيضاء بالكامل) لا تُقارن حتى لا تعطي تطابقاً كاذباً */
-function okHash(h){ if(!h||h.length!==16) return false; let n=0; for(let i=0;i<16;i+=8){ let v=parseInt(h.slice(i,i+8),16)>>>0; while(v){ v&=v-1; n++; } } return n>=6 && n<=58; }
-const PH_MAX=3; /* فرق 3 بت أو أقل من 64 = نفس الصورة (حتى لو أعاد الواتساب ضغطها) */
+function hamm(a,b){ if(!a||!b||a.length!==17||b.length!==17) return 999; let n=0; for(let i=1;i<17;i+=8){ let v=(parseInt(a.slice(i,i+8),16)^parseInt(b.slice(i,i+8),16))>>>0; while(v){ v&=v-1; n++; } } return n; }
+/* البصمات القديمة (الإصدار الأول) تُعاد حسابها؛ والبصمات بلا تفاصيل لا تُقارن */
+function okHash(h){ if(!h||h.length!==17||h[0]!=='d') return false; let n=0; for(let i=1;i<17;i+=8){ let v=parseInt(h.slice(i,i+8),16)>>>0; while(v){ v&=v-1; n++; } } return n>=12 && n<=52; }
+const PH_MAX=7; /* فرق 7 بت أو أقل = نفس الصورة؛ الصور المختلفة لنفس المكان تبعد عادة 10 بت فأكثر */
 let PHI=null, PHI_SIG='';
 function photoIndex(){
-  let cnt=0, last=''; S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(m.phash){ cnt++; if((m.created_at||'')>last) last=m.created_at||''; } }));
+  let cnt=0, last=''; S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(okHash(m.phash)){ cnt++; if((m.created_at||'')>last) last=m.created_at||''; } }));
   const sig=S.visits.length+'|'+cnt+'|'+last; if(PHI && PHI_SIG===sig) return PHI;
   const items=[]; S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(m.type!=='video' && okHash(m.phash)) items.push({m,v}); }));
   const par=items.map((_,i)=>i), f=i=>{ while(par[i]!==i){ par[i]=par[par[i]]; i=par[i]; } return i; };
   const buckets=new Map();
-  items.forEach((it,i)=>{ for(let k=0;k<4;k++){ const key=k+it.m.phash.slice(k*4,k*4+4); let a=buckets.get(key); if(!a) buckets.set(key,a=[]); a.push(i); } });
+  items.forEach((it,i)=>{ for(let k=0;k<8;k++){ const key=k+it.m.phash.slice(1+k*2,3+k*2); let a=buckets.get(key); if(!a) buckets.set(key,a=[]); a.push(i); } });
   buckets.forEach(arr=>{ if(arr.length<2 || arr.length>400) return;
     for(let a=0;a<arr.length;a++) for(let b=a+1;b<arr.length;b++){ const i=arr[a], j=arr[b]; if(f(i)===f(j)) continue;
       if(items[i].v.id!==items[j].v.id && hamm(items[i].m.phash, items[j].m.phash)<=PH_MAX) par[f(i)]=f(j); } });
@@ -667,7 +678,7 @@ function photoIndex(){
     .sort((a,b)=>b.length-a.length);
   const byMedia=new Map(), byVisit=new Map();
   groups.forEach((g,gi)=>g.forEach(it=>{ byMedia.set(it.m.id, {gi, others:g.filter(o=>o.v.id!==it.v.id)}); byVisit.set(it.v.id, (byVisit.get(it.v.id)||0)+1); }));
-  const noHash=S.visits.reduce((a,v)=>a+(v.media||[]).filter(m=>m.type!=='video' && !m.phash).length,0);
+  const noHash=S.visits.reduce((a,v)=>a+(v.media||[]).filter(m=>m.type!=='video' && !okHash(m.phash)).length,0);
   /* نفس الصورة مكررة داخل المعاينة نفسها (مثل الحفظ مرتين): تُعلَّم النسخ الزائدة بعد الأولى */
   const sameExtra=new Map();
   S.visits.forEach(v=>{ const ims=(v.media||[]).filter(m=>m.type!=='video' && okHash(m.phash)).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
@@ -1166,7 +1177,7 @@ async function showDupGroups(){
 }
 /* حساب بصمات الصور القديمة (مرة واحدة) لكشف التكرار فيها */
 async function backfillPhash(btn){
-  const list=[]; S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(m.type!=='video' && !m.phash) list.push(m); }));
+  const list=[]; S.visits.forEach(v=>(v.media||[]).forEach(m=>{ if(m.type!=='video' && !okHash(m.phash)) list.push(m); }));
   if(!list.length){ toast('كل الصور مفحوصة'); return; }
   const lbl=btn.textContent; btn.disabled=true; let done=0, fail=0;
   const urls=await DB.tileUrls(list);

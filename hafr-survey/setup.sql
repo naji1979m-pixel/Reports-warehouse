@@ -140,3 +140,9 @@ alter table survey_media add column if not exists phash text;
 drop policy if exists md_upd on survey_media;
 create policy md_upd on survey_media for update using (survey_role() in ('admin','editor'));
 grant update on survey_media to authenticated;
+
+-- ===== السماح لمدخل البيانات بحذف الصور (يُسجَّل الحذف في سجل التحديثات) =====
+drop policy if exists md_del on survey_media;
+create policy md_del on survey_media for delete using (survey_role() in ('admin','editor'));
+drop policy if exists sm_del on storage.objects;
+create policy sm_del on storage.objects for delete using (bucket_id = 'survey-media' and survey_role() in ('admin','editor'));

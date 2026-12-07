@@ -864,17 +864,24 @@ const DB = {
       if(error) throw error;
     } else { await IDB.put('visits', this.clean(v)); }
     v.media ||= [];
-    let i=0;
+    /* 1) فحص التكرار بالتسلسل (سريع، على الجهاز)  2) الرفع بالتوازي 3 ملفات معاً */
+    const todo=[];
     for(const f of files){
-      i++; onProgress && onProgress(i, files.length);
       /* إعادة الحفظ بعد انقطاع النت: لا يُعاد رفع ملف انرفع، ولا صورة موجودة أصلاً في نفس المعاينة */
       if(f._mid && v.media.some(m=>m.id===f._mid)) continue;
       if((f.type||'').startsWith('image/')){
         if(f._ph===undefined){ f._tile=await makeTile(f); f._ph=f._tile? await pHash(f._tile) : null; }
-        if(okHash(f._ph) && v.media.some(m=>okHash(m.phash) && sameImg(m.phash,f._ph))) continue;
+        if(okHash(f._ph) && (v.media.some(m=>okHash(m.phash) && sameImg(m.phash,f._ph)) || todo.some(g=>okHash(g._ph) && sameImg(g._ph,f._ph)))) continue;
       }
-      const m = await this.addMedia(v.id, f); f._mid=m.id; v.media.push(m);
+      todo.push(f);
     }
+    let done=0, k=0, err=null; const skipped=files.length-todo.length; done=skipped;
+    onProgress && todo.length && onProgress(done, files.length);
+    const worker=async()=>{ while(!err && k<todo.length){ const f=todo[k++];
+      try{ const m = await this.addMedia(v.id, f); f._mid=m.id; v.media.push(m); done++; onProgress && onProgress(done, files.length); }
+      catch(e){ err=e; } } };
+    await Promise.all(Array.from({length:Math.min(3,todo.length)}, worker));
+    if(err) throw err;
     const idx = S.visits.findIndex(x=>x.id===v.id);
     if(idx>=0) S.visits[idx]=v; else S.visits.push(v);
     return isNew;
@@ -885,9 +892,12 @@ const DB = {
     const m = { id:uid(), visit_id:visitId, type: isVideo?'video':'image', name:file.name, created_at:new Date().toISOString() };
     if(MODE==='cloud'){
       m.path = `${visitId}/${m.id}.${ext}`;
-      const {error} = await sb.storage.from(CONFIG.BUCKET).upload(m.path, file, {contentType:file.type||undefined, upsert:false});
-      if(error) throw error;
-      if(!isVideo){ const t=file._tile!==undefined? file._tile : await makeTile(file); if(t){ await sb.storage.from(CONFIG.BUCKET).upload(thumbPath(m), t, {contentType:'image/jpeg', upsert:true}); m.phash = file._ph!==undefined? file._ph : await pHash(t); } }
+      const t = isVideo? null : (file._tile!==undefined? file._tile : await makeTile(file));
+      const [up] = await Promise.all([
+        sb.storage.from(CONFIG.BUCKET).upload(m.path, file, {contentType:file.type||undefined, upsert:false}),
+        t? sb.storage.from(CONFIG.BUCKET).upload(thumbPath(m), t, {contentType:'image/jpeg', upsert:true}) : null ]);
+      if(up.error) throw up.error;
+      if(t) m.phash = file._ph!==undefined? file._ph : await pHash(t);
       const row={id:m.id, visit_id:visitId, type:m.type, name:m.name, path:m.path, created_at:m.created_at}; if(m.phash) row.phash=m.phash;
       let r = await sb.from('survey_media').insert(row);
       if(r.error && /phash/.test(r.error.message||'')){ delete row.phash; delete m.phash; r = await sb.from('survey_media').insert(row); if(!r.error && !S._phWarn){ S._phWarn=1; toast('لتفعيل كشف الصور المكررة شغّل أمر عمود phash في Supabase', 8000); } }

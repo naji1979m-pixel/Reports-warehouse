@@ -3662,12 +3662,11 @@ async function exportMust(kind){
   const sub=`${periodText(f,t)} · ${scopeText(g,d)}${c?' · المقاول: '+c:''}`;
   const nm=['مستخلص', cf.mNo, g||'الوحدة الشمالية', d, f, t, today()].filter(Boolean).join('_').replace(/[·\/\\:*?"<>|\s]+/g,'_').replace(/_+/g,'_');
   const coords=v=> v.lat!=null && v.lat!=='' ? `${(+v.lat).toFixed(6)}, ${(+v.lng).toFixed(6)}` : '';
-  const notes=v=>[v.contractor_error?'خطأ رصد: '+v.contractor_error:'', v.notes||''].filter(Boolean).join(' · ');
   const sums=mustSums(L);
   if(kind==='xls'){
     if(typeof ExcelJS==='undefined') throw new Error('مكتبة Excel لم تُحمّل، حدّث الصفحة');
-    const head=['م','تاريخ المعاينة','المحافظة','الحي','رقم الزيارة (رقم الحصر)','رقم العداد','الإحداثية','الإجراء','ملاحظات'];
-    const W=[6,13,13,15,20,14,24,26,34], N=head.length;
+    const head=['م','تاريخ المعاينة','المحافظة','الحي','رقم الزيارة (رقم الحصر)','رقم العداد','الإحداثية','الإجراء'];
+    const W=[6,14,14,16,22,15,26,32], N=head.length;
     const wb=new ExcelJS.Workbook(); const ws=wb.addWorksheet('المستخلص',{views:[{rightToLeft:true, state:'frozen', ySplit:4}],
       pageSetup:{paperSize:9, orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0, margins:{left:0.3,right:0.3,top:0.4,bottom:0.9,header:0.2,footer:0.3}, printTitlesRow:'4:4'}});
     ws.columns=W.map(w=>({width:w}));
@@ -3677,12 +3676,12 @@ async function exportMust(kind){
     if(cf.logo){ ws.getRow(1).height=48; const id=wb.addImage({base64:cf.logo.split(',')[1], extension:'png'}); ws.addImage(id,{tl:{nativeCol:N-1,nativeColOff:9525*6,nativeRow:0,nativeRowOff:9525*4}, ext:{width:110,height:56}, editAs:'oneCell'}); }
     const thin={style:'thin',color:{argb:'FF9FB6CC'}}, box={top:thin,bottom:thin,left:thin,right:thin};
     const hr=ws.getRow(4); hr.values=head; hr.height=24; hr.eachCell(x=>{ x.font={bold:true,color:{argb:'FFFFFFFF'}}; x.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0061B5'}}; x.alignment={horizontal:'center',vertical:'middle',wrapText:true}; x.border=box; });
-    L.forEach((v,k)=>{ const r=ws.getRow(5+k); r.values=[k+1, fmtD(v.visit_date), v.governorate||'', v.district||'', v.hesr_no||'', v.meter_no||'', coords(v), mustAction(v), notes(v)];
+    L.forEach((v,k)=>{ const r=ws.getRow(5+k); r.values=[k+1, fmtD(v.visit_date), v.governorate||'', v.district||'', v.hesr_no||'', v.meter_no||'', coords(v), mustAction(v)];
       r.eachCell({includeEmpty:true},x=>{ x.alignment={horizontal:'center',vertical:'middle',wrapText:true}; x.border=box; if(k%2) x.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF3F7FC'}}; });
       const u=mapsUrl(v.lat,v.lng); if(u && coords(v)){ const x=r.getCell(7); x.value={text:coords(v), hyperlink:u}; x.font={color:{argb:'FF0061B5'},underline:true}; } });
     let R=5+L.length+1;
     sums.forEach(([l,n])=>{ ws.mergeCells(R,1,R,4); const a=ws.getCell(R,1); a.value=l; a.font={bold:true}; a.alignment={horizontal:'right'}; a.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8F1FA'}}; const b=ws.getCell(R,5); b.value=n; b.font={bold:true}; b.alignment={horizontal:'center'}; R++; });
-    R+=2; const spans=[[1,3],[4,6],[7,9]];
+    R+=2; const spans=[[1,3],[4,5],[6,8]];
     SIG.forEach(([l,nmv],i)=>{ const [a,b]=spans[i];
       ws.mergeCells(R,a,R,b); const h=ws.getCell(R,a); h.value=l; h.font={bold:true,color:{argb:'FF0B2E55'}}; h.alignment={horizontal:'center'};
       ws.mergeCells(R+1,a,R+1,b); const n2=ws.getCell(R+1,a); n2.value='الاسم: '+(nmv||'............................'); n2.alignment={horizontal:'center'};
@@ -3700,8 +3699,8 @@ async function exportMust(kind){
     await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'',
       before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',
       meta:[['الفترة',esc(periodText(f,t))],['النطاق',esc(scopeText(g,d))],['المقاول',esc(c||'كل المقاولين')],['عدد المعاينات',fmtN(L.length)]],
-      head:['م','التاريخ','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء','ملاحظات'],
-      rows:L.map((v,k)=>[k+1, fmtD(v.visit_date), esc(v.governorate||''), esc(v.district||''), esc(v.hesr_no||''), esc(v.meter_no||''), coords(v)? `<a href="${mapsUrl(v.lat,v.lng)}" style="color:#0061b5" dir="ltr">${coords(v)}</a>`:'', esc(mustAction(v)), esc(notes(v))]),
+      head:['م','التاريخ','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء'],
+      rows:L.map((v,k)=>[k+1, fmtD(v.visit_date), esc(v.governorate||''), esc(v.district||''), esc(v.hesr_no||''), esc(v.meter_no||''), coords(v)? `<a href="${mapsUrl(v.lat,v.lng)}" style="color:#0061b5" dir="ltr">${coords(v)}</a>`:'', esc(mustAction(v))]),
       after:`<table style="margin-top:10px;width:60%"><tbody>${sums.map(([l,n])=>`<tr><td style="text-align:right;font-weight:700;background:#eef5fb">${esc(l)}</td><td style="font-weight:700">${fmtN(n)}</td></tr>`).join('')}</tbody></table>`});
   } finally { window.__pdfSig=null; }
 }

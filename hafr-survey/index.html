@@ -1979,7 +1979,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.14-5';
+const APP_VER='2026.12.14-6';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -3815,7 +3815,7 @@ async function exportMust(kind){
     return;
   }
   window.__pdfWm = V.wm;
-  window.__pdfSig=`<div style="display:grid;grid-template-columns:repeat(3,1fr) ${V.qr?'92px':''};gap:10px;border-top:1.5px solid #0b2e55;padding-top:6px;font-size:10px;color:#0b2e55;text-align:center">${SIG.map(([l,n],i)=>`<div><b style="display:block;font-size:10.5px">${esc(l)}</b><div style="margin-top:4px">الاسم: ${n?esc(n):'....................................'}</div>${i===2&&SIGIMG? `<div style="margin-top:2px;height:40px;display:flex;align-items:center;justify-content:center;gap:4px">التوقيع: <img src="${SIGIMG}" alt="" style="height:38px;max-width:150px;object-fit:contain"></div>` : `<div style="margin-top:14px">التوقيع: ....................................</div>`}</div>`).join('')}${V.qr?`<div style="text-align:center;font-size:7.5px;line-height:1.3"><img src="${V.qr}" alt="" style="width:62px;height:62px;display:block;margin:0 auto 2px;image-rendering:pixelated"><b dir="ltr" style="font-size:8.5px">${V.serial}</b><br>امسح للتحقق</div>`:''}</div>${V.serial?`<div dir="rtl" style="font-size:7.5px;color:#7f9bb5;text-align:center;margin-top:3px">رقم التحقق ${V.serial} · البصمة <span dir="ltr">${V.short}</span> · أي تعديل على هذا المستند يُكشف بمسح الرمز</div>`:''}`;
+  window.__pdfSig=`<div style="display:grid;grid-template-columns:repeat(3,1fr) ${V.qr?'92px':''};gap:10px;border-top:1.5px solid #0b2e55;padding-top:6px;font-size:10px;color:#0b2e55;text-align:center">${SIG.map(([l,n],i)=>`<div><b style="display:block;font-size:10.5px">${esc(l)}</b><div style="margin-top:4px">الاسم: ${n?esc(n):'....................................'}</div>${i===2&&SIGIMG? `<div style="margin-top:2px;height:40px;display:flex;align-items:center;justify-content:center;gap:4px">التوقيع: <img src="${SIGIMG}" alt="" style="height:38px;max-width:150px;object-fit:contain"></div>` : `<div style="margin-top:14px">التوقيع: ....................................</div>`}</div>`).join('')}${V.qr?`<div style="text-align:center;font-size:7.5px;line-height:1.3"><img src="${V.qr}" alt="" style="width:62px;height:62px;display:block;margin:0 auto 2px;image-rendering:pixelated"><b dir="ltr" style="font-size:8.5px">${V.serial}</b><br>امسح للتحقق</div>`:''}</div>`;
   try{
     await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'', repeatHead:true,
       before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',

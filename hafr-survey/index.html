@@ -1978,6 +1978,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
+const APP_VER='2026.12.14-3';
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function saveBlob(blob, name){
   const go=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.rel='noopener'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000); };
@@ -1986,9 +1987,9 @@ function saveBlob(blob, name){
   let file=null, canSh=false; try{ file=new File([blob], name, {type: blob.type || (/\.pdf$/i.test(name)?'application/pdf':'application/octet-stream')}); canSh=!!(navigator.canShare && navigator.canShare({files:[file]})); }catch(e){}
   return new Promise(res=>{
     const d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;background:rgba(5,20,40,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px';
-    d.innerHTML=`<div style="background:#fff;color:#0b2e55;border-radius:14px;padding:18px;max-width:340px;width:100%;text-align:center;font-family:inherit"><div style="font-weight:700;font-size:16px;margin-bottom:6px">الملف جاهز</div><div dir="auto" style="font-size:13px;color:#5b7896;margin-bottom:6px;word-break:break-all">${esc(name)}</div><div style="font-size:12px;color:#7f9bb5;margin-bottom:14px">${IS_IOS?'ينحفظ في تطبيق «الملفات» ← التنزيلات':'ينحفظ في مجلد التنزيلات'}</div>${canSh?`<button type="button" class="btn pri" data-sh style="width:100%;justify-content:center;margin-bottom:8px">مشاركة / حفظ في الملفات</button>`:''}<button type="button" class="btn ${canSh?'':'pri'}" data-go style="width:100%;justify-content:center">تنزيل الملف</button><button type="button" class="btn" data-x style="width:100%;justify-content:center;margin-top:8px">إغلاق</button></div>`;
+    d.innerHTML=`<div style="background:#fff;color:#0b2e55;border-radius:14px;padding:18px;max-width:340px;width:100%;text-align:center;font-family:inherit"><div style="font-weight:700;font-size:16px;margin-bottom:6px">الملف جاهز</div><div dir="auto" style="font-size:13px;color:#5b7896;margin-bottom:6px;word-break:break-all">${esc(name)}</div><div style="font-size:12px;color:#7f9bb5;margin-bottom:14px">${IS_IOS?'ينحفظ في تطبيق «الملفات» ← التنزيلات':'ينحفظ في مجلد التنزيلات'}</div>${canSh?`<button type="button" class="btn pri" data-sh style="width:100%;justify-content:center;margin-bottom:8px">مشاركة / حفظ في الملفات</button>`:''}${canSh&&IS_IOS?'':`<button type="button" class="btn ${canSh?'':'pri'}" data-go style="width:100%;justify-content:center">تنزيل الملف</button>`}<button type="button" class="btn" data-x style="width:100%;justify-content:center;margin-top:8px">إغلاق</button><div dir="ltr" style="font-size:10px;color:#a9bccd;margin-top:8px">v${APP_VER}</div></div>`;
     document.body.appendChild(d);
-    d.querySelector('[data-go]').onclick=()=>{ go(); d.remove(); res(); };
+    const gb=d.querySelector('[data-go]'); if(gb) gb.onclick=()=>{ go(); d.remove(); res(); };
     /* المشاركة ترسل الملف نفسه فقط (بدون رابط blob) — للواتساب أو «حفظ في الملفات» */
     const sh=d.querySelector('[data-sh]'); if(sh) sh.onclick=async()=>{ try{ await navigator.share({files:[file]}); d.remove(); res(); }catch(e){ if(e && e.name==='AbortError') return; go(); d.remove(); res(); } };
     d.querySelector('[data-x]').onclick=()=>{ d.remove(); res(); };

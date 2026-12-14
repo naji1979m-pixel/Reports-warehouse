@@ -1932,9 +1932,12 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
   const CONTENT_H = PAGE_H - FOOT - SIG_H;
   const pages=[]; let body;
   const newPage=()=>{ const pg=document.createElement('div'); pg.className='pr pdfpage'; pg.style.cssText=`width:${PAGE_W}px;height:${PAGE_H}px;position:relative;overflow:hidden;background:#fff`;
-    body=document.createElement('div'); body.style.cssText=`width:${PAGE_W}px;`; pg.appendChild(body); stage.appendChild(pg); pages.push(pg); };
+    body=document.createElement('div'); body.style.cssText=`width:${PAGE_W}px;`; pg.appendChild(body); stage.appendChild(pg); pages.push(pg);
+    if(REP) body.appendChild(REP.cloneNode(true)); };
+  /* ترويسة تتكرر أعلى كل صفحة (الشعارات والعنوان والبيانات) */
+  const REP = root.firstElementChild && root.firstElementChild.classList.contains('rephead') ? root.firstElementChild : null; if(REP) REP.remove();
   const fits=()=> body.scrollHeight <= CONTENT_H;
-  const empty=()=> !body.children.length;
+  const empty=()=> body.children.length <= (REP?1:0);
   newPage();
   const queue=[...root.children];
   while(queue.length){
@@ -3518,13 +3521,13 @@ async function xlDownload({name, sheet, title, sub, head, rows, widths, linkCols
   URL.revokeObjectURL(a.href); await saveBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), trName(name));
 }
 /* ملف PDF بنفس قالب التقارير */
-async function pdfDownload({name, title, unit, meta, before='', head, rows, after='', logo2=''}){
-  $('#printArea').innerHTML=`<div class="pr">
+async function pdfDownload({name, title, unit, meta, before='', head, rows, after='', logo2='', repeatHead=false}){
+  $('#printArea').innerHTML=`<div class="pr">${repeatHead?'<div class="rephead">':''}
     ${logo2? `<div class="ph"><img src="${logo2}" alt="" style="height:54px;max-width:150px;object-fit:contain"><div style="flex:1;text-align:center"><div class="eb">شركة المياه الوطنية · إدارة المخالفات والتعديات</div><h1>${title}</h1><div class="un">${unit||''}</div></div><img src="nwc-logo.png" alt="شركة المياه الوطنية"></div>`
       : `<div class="ph"><div><div class="eb">شركة المياه الوطنية · إدارة المخالفات والتعديات</div><h1>${title}</h1><div class="un">${unit||''}</div></div><img src="nwc-logo.png" alt="شركة المياه الوطنية"></div>`}
     <div class="band"></div>
     <div class="meta">${meta.map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join('')}</div>
-    ${before}
+    ${before}${repeatHead?'</div>':''}
     ${head? `<table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c==null||c===''?'—':c}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}
     ${after}
   </div>`;
@@ -3706,7 +3709,7 @@ async function exportMust(kind){
     const head=['م','تاريخ المعاينة','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء'];
     const W=[6,14,14,16,22,15,26,32], N=head.length;
     const wb=new ExcelJS.Workbook(); const ws=wb.addWorksheet('المستخلص',{views:[{rightToLeft:true, state:'frozen', ySplit:4}],
-      pageSetup:{paperSize:9, orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0, margins:{left:0.3,right:0.3,top:0.4,bottom:0.9,header:0.2,footer:0.3}, printTitlesRow:'4:4'}});
+      pageSetup:{paperSize:9, orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0, margins:{left:0.3,right:0.3,top:0.4,bottom:0.9,header:0.2,footer:0.3}, printTitlesRow:'1:4'}});
     ws.columns=W.map(w=>({width:w}));
     ws.mergeCells(1,1,1,N); const tc=ws.getCell(1,1); tc.value='شركة المياه الوطنية · إدارة المخالفات والتعديات · '+title; tc.font={bold:true,size:14,color:{argb:'FF0061B5'}}; tc.border={bottom:{style:'medium',color:{argb:'FF0B2E55'}}}; tc.alignment={horizontal:'center',vertical:'middle'}; ws.getRow(1).height=28;
     ws.mergeCells(2,1,2,N); ws.getCell(2,1).value=CT.map(([k,v])=>MUST_CLBL[k]+': '+v).join('   ·   '); ws.getCell(2,1).alignment={horizontal:'center',vertical:'middle',wrapText:true}; ws.getCell(2,1).font={bold:true,color:{argb:'FF0B2E55'}}; ws.getCell(2,1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8F1FA'}}; ws.getRow(2).height=34;
@@ -3737,7 +3740,7 @@ async function exportMust(kind){
   }
   window.__pdfSig=`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;border-top:1.5px solid #0b2e55;padding-top:6px;font-size:10px;color:#0b2e55;text-align:center">${SIG.map(([l,n],i)=>`<div><b style="display:block;font-size:10.5px">${esc(l)}</b><div style="margin-top:4px">الاسم: ${n?esc(n):'....................................'}</div>${i===2&&SIGIMG? `<div style="margin-top:2px;height:40px;display:flex;align-items:center;justify-content:center;gap:4px">التوقيع: <img src="${SIGIMG}" alt="" style="height:38px;max-width:150px;object-fit:contain"></div>` : `<div style="margin-top:14px">التوقيع: ....................................</div>`}</div>`).join('')}</div>`;
   try{
-    await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'',
+    await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'', repeatHead:true,
       before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',
       meta:[['الفترة',esc(periodText(f,t))],['النطاق',esc(scopeText(g,d)).replace(/ /g,'\u00a0').replace(/\u00a0·\u00a0/g,' · ')],['المقاول',esc(c||'كل المقاولين')],['عدد المعاينات',fmtN(L.length)]],
       head:['م','التاريخ','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء'],

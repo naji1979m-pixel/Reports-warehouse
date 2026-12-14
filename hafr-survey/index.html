@@ -1978,7 +1978,11 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.14-3';
+const APP_VER='2026.12.14-4';
+/* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
+(function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
+  if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); location.replace(location.pathname+'?v='+encodeURIComponent(m[1])+location.hash); } }catch(e){} };
+  setTimeout(chk, 1500); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) chk(); }); })();
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function saveBlob(blob, name){
   const go=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.rel='noopener'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000); };

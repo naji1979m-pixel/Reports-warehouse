@@ -3603,11 +3603,11 @@ function zipScope(){
 /* ================== تقارير المستخلص ================== */
 const MUST_KEY='hs_must';
 function mustCfg(){ try{ return JSON.parse(localStorage.getItem(MUST_KEY)||'{}'); }catch(e){ return {}; } }
-const MUST_CONTRACT={mCName:'كشف التعديات وإزالتها بالقطاع الشرقي', mCNo:'701250248', mCCon:'شركة فأس الحفر للمقاولات', mCDur:'60 شهراً ميلادية', mCVal:'14,992,000 ريال', mCPlace:'القطاع الشرقي'};
+const MUST_CONTRACT={mCName:'كشف التعديات وإزالتها بالقطاع الشرقي', mCNo:'701250248', mCCon:'شركة فأس الحفر للمقاولات'};
 const MUST_FIELDS=['mObsN','mPmN','mHeadN','mNo', ...Object.keys(MUST_CONTRACT)];
 function mustSave(){ const o=mustCfg(); MUST_FIELDS.forEach(id=>{ if($('#'+id)) o[id]=$('#'+id).value.trim(); }); try{ localStorage.setItem(MUST_KEY, JSON.stringify(o)); }catch(e){ toast('تعذر حفظ الإعدادات على هذا الجهاز (الشعار كبير؟)'); } }
 function mustContract(cf){ return Object.keys(MUST_CONTRACT).map(k=>[k, cf[k]!==undefined? cf[k] : MUST_CONTRACT[k]]); }
-const MUST_CLBL={mCName:'اسم العقد', mCNo:'رقم العقد', mCCon:'المقاول', mCDur:'مدة العقد', mCVal:'قيمة العقد', mCPlace:'مكان إصدار العقد'};
+const MUST_CLBL={mCName:'اسم المشروع', mCNo:'رقم العقد', mCCon:'المقاول', mCDur:'مدة العقد', mCVal:'قيمة العقد', mCPlace:'مكان إصدار العقد'};
 async function mustLogoFrom(file){ const bmp=await createImageBitmap(file); const s=Math.min(1, 360/Math.max(bmp.width,bmp.height)); const c=document.createElement('canvas'); c.width=Math.round(bmp.width*s); c.height=Math.round(bmp.height*s); c.getContext('2d').drawImage(bmp,0,0,c.width,c.height); return c.toDataURL('image/png'); }
 function mustAction(v){ return [v.result||'لم تحدد النتيجة', v.leak?'توصيلة بها تسريب':''].filter(Boolean).join(' · '); }
 function mustSet(){
@@ -3697,7 +3697,7 @@ async function exportMust(kind){
   window.__pdfSig=`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;border-top:1.5px solid #0b2e55;padding-top:6px;font-size:10px;color:#0b2e55;text-align:center">${SIG.map(([l,n])=>`<div><b style="display:block;font-size:10.5px">${esc(l)}</b><div style="margin-top:4px">الاسم: ${n?esc(n):'....................................'}</div><div style="margin-top:14px">التوقيع: ....................................</div></div>`).join('')}</div>`;
   try{
     await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'',
-      before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div style="border-bottom:1px solid #cfe0ee"><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',
+      before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',
       meta:[['الفترة',esc(periodText(f,t))],['النطاق',esc(scopeText(g,d))],['المقاول',esc(c||'كل المقاولين')],['عدد المعاينات',fmtN(L.length)]],
       head:['م','التاريخ','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء','ملاحظات'],
       rows:L.map((v,k)=>[k+1, fmtD(v.visit_date), esc(v.governorate||''), esc(v.district||''), esc(v.hesr_no||''), esc(v.meter_no||''), coords(v)? `<a href="${mapsUrl(v.lat,v.lng)}" style="color:#0061b5" dir="ltr">${coords(v)}</a>`:'', esc(mustAction(v)), esc(notes(v))]),

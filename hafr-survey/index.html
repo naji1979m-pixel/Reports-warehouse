@@ -2006,8 +2006,11 @@ async function downloadReportPDF(root, filename, onProgress){
     return origFill.call(this,t,x,y,...rest); };
   try{
     filename=trName(filename);
-    const opt={ margin:[11,10,11,10], filename, image:{type:'jpeg',quality:0.92},
-      html2canvas:{ scale:2, useCORS:true, backgroundColor:'#ffffff', logging:false, scrollX:0, scrollY:0 },
+    /* السرعة على الجوال: دقة أقل قليلاً، وتجاهل باقي صفحات المنصة عند النسخ (كانت تُنسخ كاملة مع كل صفحة PDF) */
+    const MOB = IS_IOS || /Android|Mobi/i.test(navigator.userAgent);
+    const skip = el => el.parentElement===document.body && el!==stage && !(el.classList && el.classList.contains('html2pdf__overlay')) && !/^(STYLE|LINK)$/.test(el.tagName);
+    const opt={ margin:[11,10,11,10], filename, image:{type:'jpeg',quality: MOB?0.86:0.92},
+      html2canvas:{ scale: MOB?1.5:2, useCORS:true, backgroundColor:'#ffffff', logging:false, scrollX:0, scrollY:0, ignoreElements: skip },
       jsPDF:{ unit:'mm', format:'a4', orientation:'portrait', compress:true }, pagebreak:{ mode:[] } };
     let w = html2pdf().set(opt).from(pages[0]).toPdf();
     onProgress && onProgress(1, pages.length);
@@ -3723,7 +3726,7 @@ async function exportMust(kind){
   try{
     await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'',
       before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',
-      meta:[['الفترة',esc(periodText(f,t))],['النطاق',esc(scopeText(g,d))],['المقاول',esc(c||'كل المقاولين')],['عدد المعاينات',fmtN(L.length)]],
+      meta:[['الفترة',esc(periodText(f,t))],['النطاق',esc(scopeText(g,d)).replace(/ /g,'\u00a0').replace(/\u00a0·\u00a0/g,' · ')],['المقاول',esc(c||'كل المقاولين')],['عدد المعاينات',fmtN(L.length)]],
       head:['م','التاريخ','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء'],
       rows:L.map((v,k)=>[k+1, fmtD(v.visit_date), esc(v.governorate||''), esc(v.district||''), `<span dir="ltr">${esc(vno(v))}</span>`, esc(v.meter_no||''), coords(v)? `<a href="${mapsUrl(v.lat,v.lng)}" style="color:#0061b5" dir="ltr">${coords(v)}</a>`:'', esc(mustAction(v))]),
       after:`<table style="margin-top:10px;width:60%"><tbody>${sums.map(([l,n])=>`<tr><td style="text-align:right;font-weight:700;background:#eef5fb">${esc(l)}</td><td style="font-weight:700">${fmtN(n)}</td></tr>`).join('')}</tbody></table>`});

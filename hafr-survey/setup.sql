@@ -173,3 +173,65 @@ create policy ri_ins on survey_request_items for insert with check (survey_role(
 create policy ri_upd on survey_request_items for update using (survey_role() in ('admin','editor'));
 create policy ri_del on survey_request_items for delete using (survey_role() in ('admin','editor'));
 grant select, insert, update, delete on survey_requests, survey_request_items to authenticated;
+
+-- ===== حماية المستخلص من التزوير: سجل المستخلصات + التحقق برمز QR =====
+create table if not exists survey_statements (
+  id bigserial primary key,
+  serial text unique not null,
+  hash text not null,
+  issued_by uuid default auth.uid(),
+  issued_by_name text,
+  issued_at timestamptz default now(),
+  title text, period text, scope text, contractor text, contract_no text,
+  visits_count int, sums jsonb, rows jsonb,
+  status text not null default 'valid',
+  cancelled_at timestamptz, cancelled_by_name text, cancel_reason text
+);
+alter table survey_statements enable row level security;
+drop policy if exists st_sel on survey_statements;
+create policy st_sel on survey_statements for select using (survey_role() is not null);
+-- لا إضافة ولا تعديل ولا حذف مباشر: كل شيء عبر الدوال أدناه فقط
+revoke insert, update, delete on survey_statements from authenticated, anon;
+grant select on survey_statements to authenticated;
+
+-- إصدار مستخلص: يعطي رقماً تسلسلياً، ويعيد نفس الرقم إذا صدر نفس المستخلص (نفس البصمة) من قبل ولم يُلغَ
+create or replace function survey_issue_statement(p jsonb) returns text
+language plpgsql security definer set search_path = public as $$
+declare s text; n int; nm text;
+begin
+  if coalesce(survey_role(),'') not in ('admin','editor') then raise exception 'not allowed'; end if;
+  select serial into s from survey_statements where hash = p->>'hash' and status = 'valid' limit 1;
+  if s is not null then return s; end if;
+  perform pg_advisory_xact_lock(778899);
+  select coalesce(max(split_part(serial,'-',3)::int),0)+1 into n from survey_statements where split_part(serial,'-',2) = to_char(now(),'YYYY');
+  s := 'M-' || to_char(now(),'YYYY') || '-' || lpad(n::text, 4, '0');
+  select coalesce(full_name, email) into nm from survey_members where id = auth.uid();
+  insert into survey_statements(serial, hash, issued_by_name, title, period, scope, contractor, contract_no, visits_count, sums, rows)
+  values (s, p->>'hash', nm, p->>'title', p->>'period', p->>'scope', p->>'contractor', p->>'contract_no',
+          (p->>'visits_count')::int, p->'sums', p->'rows');
+  return s;
+end $$;
+revoke execute on function survey_issue_statement(jsonb) from public, anon;
+grant execute on function survey_issue_statement(jsonb) to authenticated;
+
+-- إلغاء مستخلص (المدير فقط)
+create or replace function survey_cancel_statement(p_serial text, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(survey_role(),'') <> 'admin' then raise exception 'not allowed'; end if;
+  update survey_statements set status = 'cancelled', cancelled_at = now(), cancel_reason = p_reason,
+    cancelled_by_name = (select coalesce(full_name, email) from survey_members where id = auth.uid())
+  where serial = p_serial and status = 'valid';
+end $$;
+revoke execute on function survey_cancel_statement(text, text) from public, anon;
+grant execute on function survey_cancel_statement(text, text) to authenticated;
+
+-- التحقق (متاح لأي شخص يمسح الرمز، بدون تسجيل دخول): يعرض الملخص فقط بدون الأسطر
+create or replace function survey_verify_statement(p_serial text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('serial', serial, 'hash', hash, 'issued_by', issued_by_name, 'issued_at', issued_at,
+    'title', title, 'period', period, 'scope', scope, 'contractor', contractor, 'contract_no', contract_no,
+    'visits_count', visits_count, 'sums', sums, 'status', status, 'cancelled_at', cancelled_at, 'cancel_reason', cancel_reason)
+  from survey_statements where serial = upper(trim(p_serial))
+$$;
+grant execute on function survey_verify_statement(text) to anon, authenticated;

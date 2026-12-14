@@ -3668,7 +3668,9 @@ async function exportMust(kind){
   const isV=v=>v.result===R_BAD||v.result===R_REM;
   const dupOf=markCompDuplicates((S.comp||[]).filter(r=>/^\s*SWA-/i.test(r.visit||'')), L.filter(isV)); const VN=new Map();
   (S.comp||[]).forEach(r=>{ const id=dupOf.get(r.vno); if(id){ (VN.get(id)||VN.set(id,new Set()).get(id)).add(String(r.visit).trim()); } });
-  const vno=v=> isV(v) && VN.get(v.id)? [...VN.get(v.id)].join(' / ') : '';
+  /* الأساس: الرقم المكتوب في ملاحظات المعاينة، وإذا ما وُجد نأخذه من التقرير الشامل */
+  const fromNotes=v=>[...new Set((normalize(String(v.notes||'')).match(/SWA\s*-\s*[A-Za-z0-9]+(?:\s*-\s*[A-Za-z0-9]+)*/gi)||[]).map(x=>x.replace(/\s+/g,'').toUpperCase()))];
+  const vno=v=>{ if(!isV(v)) return ''; const a=fromNotes(v); if(a.length) return a.join(' / '); return VN.get(v.id)? [...VN.get(v.id)].join(' / ') : ''; };
   if(kind==='xls'){
     if(typeof ExcelJS==='undefined') throw new Error('مكتبة Excel لم تُحمّل، حدّث الصفحة');
     const head=['م','تاريخ المعاينة','المحافظة','الحي','رقم الزيارة','رقم العداد','الإحداثية','الإجراء'];

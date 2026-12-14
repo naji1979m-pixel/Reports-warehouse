@@ -3608,6 +3608,7 @@ const MUST_FIELDS=['mObsN','mPmN','mHeadN','mNo', ...Object.keys(MUST_CONTRACT)]
 function mustSave(){ const o=mustCfg(); MUST_FIELDS.forEach(id=>{ if($('#'+id)) o[id]=$('#'+id).value.trim(); }); try{ localStorage.setItem(MUST_KEY, JSON.stringify(o)); }catch(e){ toast('تعذر حفظ الإعدادات على هذا الجهاز (الشعار كبير؟)'); } }
 function mustContract(cf){ return Object.keys(MUST_CONTRACT).map(k=>[k, cf[k]!==undefined? cf[k] : MUST_CONTRACT[k]]); }
 const MUST_CLBL={mCName:'اسم المشروع', mCNo:'رقم العقد', mCCon:'المقاول', mCDur:'مدة العقد', mCVal:'قيمة العقد', mCPlace:'مكان إصدار العقد'};
+async function mustLogo(cf){ if(cf.logo!==undefined) return cf.logo; try{ const b=await (await fetch('faas-logo.png')).blob(); return await new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.onerror=()=>r(''); fr.readAsDataURL(b); }); }catch(e){ return ''; } }
 async function mustLogoFrom(file){ const bmp=await createImageBitmap(file); const s=Math.min(1, 360/Math.max(bmp.width,bmp.height)); const c=document.createElement('canvas'); c.width=Math.round(bmp.width*s); c.height=Math.round(bmp.height*s); c.getContext('2d').drawImage(bmp,0,0,c.width,c.height); return c.toDataURL('image/png'); }
 function mustAction(v){ return [v.result||'لم تحدد النتيجة', v.leak?'توصيلة بها تسريب':''].filter(Boolean).join(' · '); }
 function mustSet(){
@@ -3637,8 +3638,8 @@ function renderMustBox(){
       <div class="match p-n" id="mInfo" style="margin:8px 0"></div>
       <div class="row-btns"><button class="btn pri" type="button" id="mPdf">تحميل المستخلص PDF</button><button class="btn" type="button" id="mXls">تحميل المستخلص Excel</button></div>`;
     MUST_FIELDS.forEach(id=>$('#'+id).addEventListener('input', mustSave));
-    const pv=()=>{ const lg=mustCfg().logo; $('#mLogoPv').innerHTML= lg? `<img src="${lg}" alt="" style="height:46px;max-width:140px;object-fit:contain;background:#fff;border-radius:6px;padding:3px"><button class="btn sm" type="button" id="mLogoDel">حذف الشعار</button>` : '<span class="hint">ما فيه شعار محفوظ</span>';
-      const d=$('#mLogoDel'); if(d) d.onclick=()=>{ const o=mustCfg(); delete o.logo; localStorage.setItem(MUST_KEY, JSON.stringify(o)); pv(); }; };
+    const pv=()=>{ const c0=mustCfg(); const lg= c0.logo===undefined? 'faas-logo.png' : c0.logo; $('#mLogoPv').innerHTML= lg? `<img src="${lg}" alt="" style="height:46px;max-width:140px;object-fit:contain;background:#fff;border-radius:6px;padding:3px"><button class="btn sm" type="button" id="mLogoDel">حذف الشعار</button>` : '<span class="hint">ما فيه شعار محفوظ</span>';
+      const d=$('#mLogoDel'); if(d) d.onclick=()=>{ const o=mustCfg(); o.logo=''; localStorage.setItem(MUST_KEY, JSON.stringify(o)); pv(); }; };
     pv();
     $('#mLogo').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const o=mustCfg(); o.logo=await mustLogoFrom(f); localStorage.setItem(MUST_KEY, JSON.stringify(o)); pv(); toast('تم حفظ شعار المقاول'); }catch(err){ toast('تعذرت قراءة الصورة'); } e.target.value=''; };
     $('#mCon').onchange=renderMustBox;
@@ -3656,7 +3657,7 @@ async function exportMust(kind){
   const L=[...L0].sort((a,b)=>(a.visit_date||'').localeCompare(b.visit_date||'') || (a.governorate||'').localeCompare(b.governorate||'') || (a.district||'').localeCompare(b.district||''));
   mustSave(); const cf=mustCfg();
   const SIG=[['المراقب',cf.mObsN],['مدير المشروع',cf.mPmN],['رئيس إدارة المخالفات بالوحدة الشمالية',cf.mHeadN]];
-  const CT=mustContract(cf).filter(([k,v])=>v);
+  const CT=mustContract(cf).filter(([k,v])=>v); cf.logo=await mustLogo(cf);
   const title='تقرير المستخلص'+(cf.mNo?' رقم '+cf.mNo:'');
   const sub=`${periodText(f,t)} · ${scopeText(g,d)}${c?' · المقاول: '+c:''}`;
   const nm=['مستخلص', cf.mNo, g||'الوحدة الشمالية', d, f, t, today()].filter(Boolean).join('_').replace(/[·\/\\:*?"<>|\s]+/g,'_').replace(/_+/g,'_');

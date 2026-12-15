@@ -1979,7 +1979,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.14-7';
+const APP_VER='2026.12.15-1';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -2021,7 +2021,7 @@ async function downloadReportPDF(root, filename, onProgress){
     /* السرعة على الجوال: دقة أقل قليلاً، وتجاهل باقي صفحات المنصة عند النسخ (كانت تُنسخ كاملة مع كل صفحة PDF) */
     const MOB = IS_IOS || /Android|Mobi/i.test(navigator.userAgent);
     const skip = el => el.parentElement===document.body && el!==stage && !(el.classList && el.classList.contains('html2pdf__overlay')) && !/^(STYLE|LINK)$/.test(el.tagName);
-    const opt={ margin:[11,10,11,10], filename, image:{type:'jpeg',quality: MOB?0.86:0.92},
+    const opt={ margin:[11,10,11,10], filename, image:{type:'jpeg',quality: MOB?0.9:0.92},
       html2canvas:{ scale: MOB?1.5:2, useCORS:true, backgroundColor:'#ffffff', logging:false, scrollX:0, scrollY:0, ignoreElements: skip },
       jsPDF:{ unit:'mm', format:'a4', orientation:'portrait', compress:true }, pagebreak:{ mode:[] } };
     let w = html2pdf().set(opt).from(pages[0]).toPdf();
@@ -3701,6 +3701,23 @@ function renderMustBox(){
   $('#mInfo').innerHTML=`<b>${fmtN(L.length)}</b> معاينة منجزة · ${esc(periodText(f,t))} · ${esc(scopeText(g,d))}${c?' · '+esc(c):''}${(out||rep||nores)?`<br><span class="hint">مستبعد: ${[out?fmtN(out)+' خارج قائمة المستهدف':'', rep?fmtN(rep)+' تكرار لموقع سبق إنجازه':'', nores?fmtN(nores)+' لم تحدد نتيجتها':''].filter(Boolean).join(' · ')}</span>`:''}`;
 }
 function mustSums(L){ const n=r=>L.filter(v=>v.result===r).length; return [['إجمالي المعاينات المنجزة',L.length],[R_OK,n(R_OK)],[R_BAD,n(R_BAD)],[R_REM,n(R_REM)],['توصيلات بها تسريب',L.filter(v=>v.leak).length]]; }
+/* توقيع أوضح في الطباعة: قص الفراغ، حبر داكن كامل، وتسميك الخط قليلاً (الخطوط الرفيعة تبهت عند ضغط الصفحة) */
+async function sigCrisp(src){
+  if(!src) return ''; try{
+    const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; });
+    const W=img.naturalWidth, H=img.naturalHeight, c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'); x.drawImage(img,0,0);
+    const d=x.getImageData(0,0,W,H), a=d.data, ink=new Uint8Array(W*H);
+    for(let i=0;i<W*H;i++){ const r=a[i*4],g=a[i*4+1],b=a[i*4+2],al=a[i*4+3]; ink[i]= (al>60 && (r+g+b)/3<200)?1:0; }
+    const R=Math.max(1, Math.round(W/260)); let x0=W,y0=H,x1=0,y1=0;
+    const o=x.createImageData(W,H), q=o.data;
+    for(let y=0;y<H;y++) for(let X=0;X<W;X++){ let on=0;
+      for(let dy=-R;dy<=R&&!on;dy++){ const yy=y+dy; if(yy<0||yy>=H) continue; for(let dx=-R;dx<=R;dx++){ const xx=X+dx; if(xx>=0&&xx<W&&ink[yy*W+xx]){ on=1; break; } } }
+      if(on){ const k=(y*W+X)*4; q[k]=14; q[k+1]=26; q[k+2]=110; q[k+3]=255; if(X<x0)x0=X; if(X>x1)x1=X; if(y<y0)y0=y; if(y>y1)y1=y; } }
+    if(x1<x0) return src;
+    const c2=document.createElement('canvas'); c2.width=x1-x0+1; c2.height=y1-y0+1; x.putImageData(o,0,0); c2.getContext('2d').drawImage(c,x0,y0,c2.width,c2.height,0,0,c2.width,c2.height);
+    return c2.toDataURL('image/png');
+  }catch(e){ return src; }
+}
 async function sha256hex(str){ const b=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
 function qrData(text){ const q=qrcode(0,'M'); q.addData(text); q.make(); return q.createDataURL(4,2); }
 function verifyUrl(serial, short){ return location.origin+location.pathname+'?verify='+encodeURIComponent(serial)+'&h='+short; }
@@ -3761,7 +3778,7 @@ async function exportMust(kind){
   const L=[...L0].sort((a,b)=>(a.visit_date||'').localeCompare(b.visit_date||'') || (a.governorate||'').localeCompare(b.governorate||'') || (a.district||'').localeCompare(b.district||''));
   mustSave(); const cf=mustCfg();
   const SIG=[['المراقب',cf.mObsN],['مدير المشروع',cf.mPmN],['رئيس إدارة المخالفات بالوحدة الشمالية',cf.mHeadN]];
-  const SIGIMG = (can.admin() && $('#mUseSig') && $('#mUseSig').checked)? mySig() : '';
+  const SIGIMG = (can.admin() && $('#mUseSig') && $('#mUseSig').checked)? await sigCrisp(mySig()) : '';
   const CT=mustContract(cf).filter(([k,v])=>v); cf.logo=await mustLogo(cf);
   const title='تقرير المستخلص'+(cf.mNo?' رقم '+cf.mNo:'');
   const sub=`${periodText(f,t)} · ${scopeText(g,d)}${c?' · المقاول: '+c:''}`;
@@ -3807,7 +3824,7 @@ async function exportMust(kind){
     if(V.qr){ const id=wb.addImage({base64:V.qr.split(',')[1], extension:'gif'}); ws.addImage(id,{tl:{nativeCol:0,nativeColOff:9525*4,nativeRow:R+4,nativeRowOff:9525*4}, ext:{width:88,height:88}, editAs:'oneCell'});
       ws.mergeCells(R+5,2,R+5,N); const vc=ws.getCell(R+5,2); vc.value={text:'رقم التحقق '+V.serial+' · البصمة '+V.short+' · امسح الرمز أو افتح الرابط للتحقق من صحة المستخلص', hyperlink:V.url}; vc.font={color:{argb:'FF0061B5'},underline:true}; vc.alignment={horizontal:'right',vertical:'middle',wrapText:true}; ws.getRow(R+5).height=30;
       [R+4,R+6,R+7].forEach(r=>ws.getRow(r).height=22); }
-    if(SIGIMG){ const id=wb.addImage({base64:SIGIMG.split(',')[1], extension:'png'}); ws.addImage(id,{tl:{nativeCol:spans[2][0]-1,nativeColOff:9525*30,nativeRow:R+1,nativeRowOff:9525*2}, ext:{width:120,height:44}, editAs:'oneCell'}); }
+    if(SIGIMG){ const id=wb.addImage({base64:SIGIMG.split(',')[1], extension:'png'}); ws.addImage(id,{tl:{nativeCol:spans[2][0]-1,nativeColOff:9525*30,nativeRow:R+1,nativeRowOff:9525*2}, ext:{width:140,height:52}, editAs:'oneCell'}); }
     ws.headerFooter={oddFooter:'&R'+(V.serial?'رقم التحقق '+V.serial+'   ':'')+SIG.map(([l,n])=>l+': '+(n||'..........')+'   التوقيع: ..........').join('     ')+'&L&8صفحة &P من &N'};
     if(L.length) ws.autoFilter={from:{row:4,column:1},to:{row:4,column:N}};
     trWorkbook(wb);
@@ -3816,7 +3833,7 @@ async function exportMust(kind){
     return;
   }
   window.__pdfWm = V.wm;
-  window.__pdfSig=`<div style="display:grid;grid-template-columns:repeat(3,1fr) ${V.qr?'92px':''};gap:10px;border-top:1.5px solid #0b2e55;padding-top:6px;font-size:10px;color:#0b2e55;text-align:center">${SIG.map(([l,n],i)=>`<div><b style="display:block;font-size:10.5px">${esc(l)}</b><div style="margin-top:4px">الاسم: ${n?esc(n):'....................................'}</div>${i===2&&SIGIMG? `<div style="margin-top:2px;height:40px;display:flex;align-items:center;justify-content:center;gap:4px">التوقيع: <img src="${SIGIMG}" alt="" style="height:38px;max-width:150px;object-fit:contain"></div>` : `<div style="margin-top:14px">التوقيع: ....................................</div>`}</div>`).join('')}${V.qr?`<div style="text-align:center;font-size:7.5px;line-height:1.3"><img src="${V.qr}" alt="" style="width:62px;height:62px;display:block;margin:0 auto 2px;image-rendering:pixelated"><b dir="ltr" style="font-size:8.5px">${V.serial}</b><br>امسح للتحقق</div>`:''}</div>`;
+  window.__pdfSig=`<div style="display:grid;grid-template-columns:repeat(3,1fr) ${V.qr?'92px':''};gap:10px;border-top:1.5px solid #0b2e55;padding-top:6px;font-size:10px;color:#0b2e55;text-align:center">${SIG.map(([l,n],i)=>`<div><b style="display:block;font-size:10.5px">${esc(l)}</b><div style="margin-top:4px">الاسم: ${n?esc(n):'....................................'}</div>${i===2&&SIGIMG? `<div style="margin-top:2px;height:52px;display:flex;align-items:center;justify-content:center;gap:4px">التوقيع: <img src="${SIGIMG}" alt="" style="height:50px;max-width:170px;object-fit:contain"></div>` : `<div style="margin-top:14px">التوقيع: ....................................</div>`}</div>`).join('')}${V.qr?`<div style="text-align:center;font-size:7.5px;line-height:1.3"><img src="${V.qr}" alt="" style="width:62px;height:62px;display:block;margin:0 auto 2px;image-rendering:pixelated"><b dir="ltr" style="font-size:8.5px">${V.serial}</b><br>امسح للتحقق</div>`:''}</div>`;
   try{
     await pdfDownload({name:nm+'.pdf', title:esc(title), unit:'مبادرة المسح الميداني · الوحدة الشمالية', logo2:cf.logo||'', repeatHead:true,
       before: CT.length? `<div class="meta" style="grid-template-columns:repeat(3,1fr)">${CT.map(([k,v])=>`<div><span>${MUST_CLBL[k]}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '',

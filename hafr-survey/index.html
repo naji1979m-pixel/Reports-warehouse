@@ -1643,13 +1643,16 @@ const XL_COLS = {
   hesr:k=>/حصر|premise/.test(k), meter:k=>/عداد|meter/.test(k) && !/قراء|read|حال|status|نوع|type/.test(k), meter_reading:k=>/قراء|reading/.test(k),
   account:k=>/حساب|account/.test(k), lat:k=>/^lat|latitude|خط\s*(?:ال)?عرض/.test(k), lng:k=>/^lon|^lng|longitude|خط\s*(?:ال)?طول/.test(k),
   coords:k=>/[اإ]حداث|coord|موقع|رابط|location|link|map/.test(k), date:k=>/تاريخ|date/.test(k), governorate:k=>/محافظ|مدين|city|governorate/.test(k),
-  district:k=>/^(?:ال)?حي$|^اسم\s*(?:ال)?حي|district|neighbo/.test(k), result:k=>/نتيج|تعد|result/.test(k), leak:k=>/تسريب|leak/.test(k),
-  notes:k=>/ملاحظ|note|وصف|تفاصيل|remark/.test(k), contractor:k=>/مقاول|مندوب|contractor/.test(k), visitno:k=>/رقم\s*(?:ال)?زيار|visit/.test(k)
+  district:k=>/^(?:ال)?حي$|^اسم\s*(?:ال)?حي|district|neighbo/.test(k), result:k=>/نتيج|تعد|result|^(?:ال)?[اإ]جراء/.test(k), leak:k=>/تسريب|leak/.test(k),
+  notes:k=>/ملاحظ|note|وصف|تفاصيل|remark/.test(k), meter_condition:k=>/حال[ةه]\s*(?:ال)?عداد/.test(k), prop_type:k=>/نوع\s*(?:ال)?عقار/.test(k), prop_state:k=>/حال[ةه]\s*(?:ال)?عقار/.test(k), contractor:k=>/مقاول|مندوب|contractor/.test(k), visitno:k=>/رقم\s*(?:ال)?زيار|visit/.test(k)
 };
 function xlResult(t){ t=normalize(String(t||'')); if(!t) return '';
-  if(/تم\s*(?:ال)?[اإ]زال|[اإ]زال[ةه]|removed/.test(t) && !/لم\s*يتم/.test(t)) return R_REM;
+  if(/تم\s*(?:ال)?[اإ]زال|[اإ]زال[ةه]|فصل|removed/.test(t) && !/لم\s*يتم/.test(t)) return R_REM;
   if(/لا\s*يوجد|لايوجد|عدم\s*وجود|سليم|نظامي|بدون|^no\b|^لا$/.test(t)) return R_OK;
   if(/يوجد|تعد|مخالف|^yes\b|^نعم$/.test(t)) return R_BAD; return ''; }
+/* مسافة التحرير مع التبديل (لتصحيح أخطاء كتابة أسماء الأحياء مثل الفيصيلة/الفيصلية) */
+function osa(a,b){ const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 9; const d=Array.from({length:m+1},(_,i)=>{ const r=new Array(n+1).fill(0); r[0]=i; return r; }); for(let j=0;j<=n;j++) d[0][j]=j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++){ const c=a[i-1]===b[j-1]?0:1; d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+c); if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1); } return d[m][n]; }
 async function importVisitsXlsx(file, prog){
   const {sheets, media}=await xlsxReadAll(file);
   let added=0, merged=0, nImg=0, lost=0, skipped=0, dupOld=0;
@@ -1663,6 +1666,10 @@ async function importVisitsXlsx(file, prog){
     for(const [f,test] of Object.entries(XL_COLS)) for(const [c,h] of Object.entries(H)){ if(used.has(c)||col[f]) continue; if(test(normalize(h).toLowerCase())){ col[f]=c; used.add(c); } }
     const data=rowNums.filter(r=>r>hdr);
     const vis=new Map();
+    /* المحافظة: إذا ما فيه عمود لها، نستنتجها من أسماء الأحياء في الملف */
+    let autoGov='';
+    if(!col.governorate && col.district){ const names=data.map(r=>distKey((sh.rows.get(r)||{})[col.district]||'')).filter(Boolean);
+      let best=0.5; for(const gv of CONFIG.GOVS){ const ks=new Set(districtsOf(gv).map(distKey)); const sc=names.filter(n=>ks.has(n)||[...ks].some(k=>osa(k,n)<=1)).length/(names.length||1); if(sc>best){ best=sc; autoGov=gv; } } }
     for(const r of data){
       const o=sh.rows.get(r), g=k=> col[k]? (o[col[k]]||'') : '';
       const v=blankVisit(); v._files=[];
@@ -1675,12 +1682,15 @@ async function importVisitsXlsx(file, prog){
       const ct=g('coords'); if(ct){ const cc=extractCoords(ct); if(cc && v.lat==null){ v.lat=cc.lat; v.lng=cc.lng; } const u=extractUrl(ct); if(u) v.location_url=u; }
       const dt=g('date'); if(dt){ const m=normalize(dt).match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})|(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/); if(m) v.visit_date= m[1]? `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}` : `${m[6]}-${m[5].padStart(2,'0')}-${m[4].padStart(2,'0')}`; }
       if(g('governorate')) v.governorate=g('governorate').replace(/^محافظ[ةه]\s*/,'').trim();
-      if(g('district')) v.district=g('district').replace(/^(?:ال)?حي\s+/,'').trim();
+      if(autoGov) v.governorate=autoGov;
+      if(g('district')){ const raw=g('district').replace(/^(?:ال)?حي\s+/,'').trim(); const k=distKey(raw); const known=districtsOf(v.governorate); v.district = known.find(d=>distKey(d)===k) || (k.length>3 && known.find(d=>osa(distKey(d),k)<=1)) || raw; }
       if(g('contractor')) v.contractor=g('contractor');
       v.result=xlResult(g('result'));
       if(g('leak')) v.leak=!/لا|no|سليم|بدون/.test(normalize(g('leak')));
       const notes=[g('notes'), g('visitno')? 'رقم الزيارة: '+g('visitno') : ''];
-      for(const [c,x] of Object.entries(o)) if(!used.has(c) && !/^\d+$/.test(cleanNum(x)||'x') && H[c]) notes.push(`${H[c]}: ${x}`);
+      if(g('meter_condition')) v.meter_condition=g('meter_condition');
+      if(g('prop_type')||g('prop_state')) v.property=[g('prop_type'),g('prop_state')].filter(Boolean).join(' · ');
+      for(const [c,x] of Object.entries(o)) if(!used.has(c) && !/^\s*[\d.,]+\s*$/.test(normalize(String(x))) && H[c] && !/^(?:لا\s*يوجد|-|—)$/.test(String(x).trim())) notes.push(`${H[c]}: ${x}`);
       v.notes=notes.filter(Boolean).join(' · ').slice(0,600);
       if(!v.result && v.notes){ const pv=parseVisitText(v.notes); if(pv.result) v.result=pv.result; if(v.leak==null && pv.leak!=null) v.leak=pv.leak; }
       v.raw_text='Excel: '+file.name+' · '+sh.name+' · سطر '+r;
@@ -1690,6 +1700,9 @@ async function importVisitsXlsx(file, prog){
       if(findDuplicate(v)) dupOld++;
       S.drafts.push(v); vis.set(r,v); added++;
     }
+    /* سطر بدون حي: ناخذ حي أقرب معاينة في نفس الملف (في حدود كيلو) */
+    const vs=[...new Set(vis.values())]; const withD=vs.filter(v=>v.district && v.lat!=null);
+    for(const v of vs){ if(v.district || v.lat==null) continue; let bd=1000, bn=null; for(const w of withD){ const d=haversine(v.lat,v.lng,w.lat,w.lng); if(d<bd){ bd=d; bn=w; } } if(bn){ v.district=bn.district; v.notes=[v.notes,'الحي مستنتج من أقرب معاينة'].filter(Boolean).join(' · '); } }
     /* الصور: لكل سطر بيانات، أو لأقرب سطر بيانات فوقها */
     const dataRows=[...vis.keys()].sort((a,b)=>a-b); let k=0;
     for(const [r,list] of [...sh.imgs.entries()].sort((a,b)=>a[0]-b[0])){
@@ -1869,20 +1882,22 @@ function renderDrafts(){
   $('#saveAllRow').hidden = S.drafts.length<2;
   $('#saveAllHint').textContent = S.drafts.length? `${S.drafts.length} معاينة بانتظار الحفظ` : '';
 }
-async function saveDraft(v, c){
+async function saveDraft(v, c, bulk){
   readForm(c, v); enrich(v);
-  if(!v.hesr_no && !v.meter_no && !v.account_no){ toast('أدخل رقم الحصر أو رقم العداد على الأقل'); return false; }
-  if(!v.district){ toast('حدد الحي'); return false; }
-  if(findDuplicate(v)){ toast('هذا الموقع مسجّل سابقاً، افتح المعاينة السابقة وحدّثها'); return false; }
-  if(draftDuplicate(v)){ toast('نفس الموقع مكرر في هذه الدفعة'); return false; }
+  const fail=m=>{ if(bulk){ bulk.why[m]=(bulk.why[m]||0)+1; const st=c.querySelector('[data-st]'); if(st) st.textContent=m; } else toast(m); return false; };
+  if(!v.hesr_no && !v.meter_no && !v.account_no) return fail('أدخل رقم الحصر أو رقم العداد على الأقل');
+  if(!v.district) return fail('حدد الحي');
+  if(findDuplicate(v)) return fail('هذا الموقع مسجّل سابقاً، افتح المعاينة السابقة وحدّثها');
+  if(draftDuplicate(v)) return fail('نفس الموقع مكرر في هذه الدفعة');
   addHistory(v, 'تسجيل');
   const st=c.querySelector('[data-st]'); const btn=c.querySelector('[data-save]'); btn.disabled=true;
   const files=v._files; const rec={...v}; delete rec._files;
   try{
-    st.textContent='فحص الصور…'; if(!dupConfirm(await dupCheckFiles(files, rec.id))){ st.textContent=''; btn.disabled=false; v.history=(v.history||[]).slice(0,-1); return false; }
+    st.textContent='فحص الصور…'; if(!bulk && !dupConfirm(await dupCheckFiles(files, rec.id))){ st.textContent=''; btn.disabled=false; v.history=(v.history||[]).slice(0,-1); return false; }
     await DB.saveVisit(rec, files, (i,n)=> st.textContent=`رفع المرفقات ${i}/${n}…`);
     S.drafts.splice(S.drafts.indexOf(v),1); buildSiteIdx();
     const nl=await linkVisitToRequests(rec);
+    if(bulk){ c.remove(); return true; }
     toast('تم حفظ المعاينة'+(nl?` · وتم توجيهها إلى ${nl===1?'طلب معاينة':nl+' طلبات معاينة'}`:'')); renderDrafts(); fillDistrictSelects();
     return true;
   }catch(e){ st.textContent='تعذر الحفظ: '+friendlyErr(e)+' — اضغط حفظ مرة ثانية، والصور اللي انرفعت ما تتكرر'; btn.disabled=false; v.history=(v.history||[]).slice(0,-1);
@@ -1909,8 +1924,14 @@ function bindMerge(c, v){
 }
 $('#saveAllBtn').onclick = async ()=>{
   const cards=[...$('#cards').children]; const list=[...S.drafts]; let ok=0;
-  for(let i=0;i<list.length;i++){ if(await saveDraft(list[i], cards[i])) ok++; }
-  toast(`تم حفظ ${ok} من ${list.length}`);
+  /* حفظ دفعة كبيرة (مثل ملف Excel): بدون نوافذ تأكيد لكل معاينة، وتقدم واضح، وإعادة رسم مرة وحدة بالنهاية */
+  const btn=$('#saveAllBtn'), hint=$('#saveAllHint'); btn.disabled=true; const bulk={why:{}};
+  try{ for(let i=0;i<list.length;i++){ hint.textContent=`جاري الحفظ ${i+1} من ${list.length}… (لا تقفل الصفحة)`; if(await saveDraft(list[i], cards[i], bulk)) ok++; } }
+  finally{ btn.disabled=false; }
+  renderDrafts(); fillDistrictSelects();
+  const why=Object.entries(bulk.why).map(([m,n])=>`${n}: ${m}`).join('\n');
+  toast(`تم حفظ ${ok} من ${list.length}`+(why? ' · الباقي يحتاج مراجعة':''), 6000);
+  if(why) $('#saveAllHint').textContent=`ما انحفظ ${list.length-ok}: `+Object.entries(bulk.why).map(([m,n])=>`${m} (${n})`).join(' · ');
 };
 
 /* ================== السجل ================== */
@@ -2107,7 +2128,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.15-6';
+const APP_VER='2026.12.15-7';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };

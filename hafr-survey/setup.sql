@@ -235,3 +235,20 @@ language sql stable security definer set search_path = public as $$
   from survey_statements where serial = upper(trim(p_serial))
 $$;
 grant execute on function survey_verify_statement(text) to anon, authenticated;
+
+-- ===== تسريع تحميل البيانات (حل خطأ statement timeout) =====
+-- 1) فهارس للربط والترتيب
+create index if not exists survey_media_visit_idx on survey_media(visit_id);
+create index if not exists survey_media_created_idx on survey_media(created_at, id);
+create index if not exists survey_visits_created_idx on survey_visits(created_at, id);
+create index if not exists survey_sites_created_idx on survey_sites(created_at, id);
+-- 2) صلاحية القراءة تُحسب مرة وحدة لكل طلب بدل مرة لكل سطر
+drop policy if exists v_sel on survey_visits;   create policy v_sel on survey_visits for select using ((select survey_role()) is not null);
+drop policy if exists md_sel on survey_media;   create policy md_sel on survey_media for select using ((select survey_role()) is not null);
+drop policy if exists s_sel on survey_sites;    create policy s_sel on survey_sites for select using ((select survey_role()) is not null);
+drop policy if exists ds_sel on survey_districts; create policy ds_sel on survey_districts for select using ((select survey_role()) is not null);
+drop policy if exists d_sel on survey_daily;    create policy d_sel on survey_daily for select using ((select survey_role()) is not null);
+drop policy if exists cp_sel on survey_comprehensive; create policy cp_sel on survey_comprehensive for select using ((select survey_role()) is not null);
+drop policy if exists rq_sel on survey_requests; create policy rq_sel on survey_requests for select using ((select survey_role()) is not null);
+drop policy if exists ri_sel on survey_request_items; create policy ri_sel on survey_request_items for select using ((select survey_role()) is not null);
+analyze survey_media; analyze survey_visits;

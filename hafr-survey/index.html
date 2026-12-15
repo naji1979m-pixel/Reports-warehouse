@@ -764,15 +764,16 @@ const DB = {
     else { await IDB.open(); }
   },
   /* تحميل الجدول على صفحات متوازية (4 طلبات في نفس الوقت) بدل صفحة بعد صفحة */
-  async fetchAll(table, select='*', order='created_at'){
-    const size=1000;
-    const q=(f,cnt)=>{ let r=sb.from(table).select(select, cnt?{count:'exact'}:undefined).order(order,{ascending:true}); if(order!=='id' && order!=='vno') r=r.order('id',{ascending:true}); return r.range(f,f+size-1); };
+  async fetchAll(table, select='*', order='created_at', size=1000){
+    const q0=(f,cnt)=>{ let r=sb.from(table).select(select, cnt?{count:'exact'}:undefined).order(order,{ascending:true}); if(order!=='id' && order!=='vno') r=r.order('id',{ascending:true}); return r.range(f,f+size-1); };
+    /* إعادة محاولة الصفحة إذا انتهت مهلة السيرفر */
+    const q=async(f,cnt)=>{ for(let t=0;;t++){ const r=await q0(f,cnt); if(!r.error || t>=2 || !/timeout|57014|fetch|network/i.test(r.error.message+' '+(r.error.code||''))) return r; await new Promise(z=>setTimeout(z,1200*(t+1))); } };
     const first=await q(0,true); if(first.error) throw first.error;
     let out=first.data||[]; const total=first.count ?? out.length;
     if(out.length===size && total>size){
       const starts=[]; for(let f=size; f<total; f+=size) starts.push(f);
       const res=new Array(starts.length); let i=0;
-      await Promise.all(Array.from({length:Math.min(4,starts.length)}, async()=>{ while(i<starts.length){ const k=i++; const {data,error}=await q(starts[k]); if(error) throw error; res[k]=data||[]; } }));
+      await Promise.all(Array.from({length:Math.min(3,starts.length)}, async()=>{ while(i<starts.length){ const k=i++; const {data,error}=await q(starts[k]); if(error) throw error; res[k]=data||[]; } }));
       res.forEach(d=>{ out=out.concat(d); });
     }
     return out;
@@ -780,10 +781,12 @@ const DB = {
   async loadAll(){
     if(MODE==='cloud'){
       /* نص رسالة الواتساب الأصلي لا يُحمّل هنا (يُجلب عند فتح المعاينة) لتخفيف التحميل */
-      const VCOLS='id,visit_date,governorate,district,contractor,hesr_no,meter_no,meter_reading,account_no,lat,lng,location_url,coords_ok,valve,meter_condition,property,result,leak,notes,site_id,created_by,created_at,history,contractor_error,media:survey_media(*)';
+      const VCOLS='id,visit_date,governorate,district,contractor,hesr_no,meter_no,meter_reading,account_no,lat,lng,location_url,coords_ok,valve,meter_condition,property,result,leak,notes,site_id,created_by,created_at,history,contractor_error';
       const [sites, visits, daily, dists, comp, requests, reqItems] = await Promise.all([
         this.fetchAll('survey_sites'),
-        this.fetchAll('survey_visits', VCOLS).catch(()=>this.fetchAll('survey_visits','*, media:survey_media(*)')),
+        /* المعاينات والمرفقات تُجلب منفصلة ثم تُربط هنا (الربط داخل الطلب كان يتجاوز مهلة السيرفر مع كثرة الصور) */
+        Promise.all([this.fetchAll('survey_visits', VCOLS, 'created_at', 500), this.fetchAll('survey_media', '*', 'created_at', 1000)]).then(([vs, md])=>{
+          const by={}; md.forEach(m=>{ (by[m.visit_id] ||= []).push(m); }); vs.forEach(v=>{ v.media=by[v.id]||[]; }); return vs; }),
         this.fetchAll('survey_daily'),
         this.fetchAll('survey_districts'),
         this.fetchAll('survey_comprehensive','vno,visit,gov,region,vdate,vstat,vvisit,amin,decision,dec_date,pres,fine,coords,lat,lng,item,prop,sev,officer,explain,uploaded_at,uploaded_by','vno').catch(()=>[]),
@@ -2129,7 +2132,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.15-10';
+const APP_VER='2026.12.15-11';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };

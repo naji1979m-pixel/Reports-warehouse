@@ -96,6 +96,7 @@ html,body{overflow-x:hidden}
 .hlang{margin-inline-start:auto;background:transparent;border:1.5px solid var(--blue);color:var(--blue);border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;font-size:13px;cursor:pointer}.hlang:hover{background:var(--blue);color:#fff}
 .hlang+.hsearch{margin-inline-start:0}
 .sync-chip{background:#fff6e0;color:#8a5a00;animation:syncP 1.2s ease-in-out infinite alternate}@keyframes syncP{from{opacity:.55}to{opacity:1}}
+.sync-chip.err{background:#fdecea;color:#b3261e;animation:none;cursor:pointer}
 .dup-alert{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;background:#fdecea;border:1px solid #f3b8b2;border-inline-start:5px solid var(--bad);color:#8c1d14;border-radius:12px;padding:12px 14px;margin-bottom:14px}
 .dup-alert>div{display:flex;flex-direction:column;gap:2px}.dup-alert span{font-size:13px}
 .thumb.dupimg{outline:3px solid var(--bad);outline-offset:-3px}
@@ -2128,7 +2129,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.15-9';
+const APP_VER='2026.12.15-10';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -4412,7 +4413,12 @@ async function startApp(){
     buildSiteIdx(); applyRole(); fillDistrictSelects(); bindSelPairs();
     show(lsGet('hs_tab','dash'));
     const chip=$('#syncChip'); chip.hidden=false;
-    DB.loadAll().then(()=>{ buildSiteIdx(); render(); }).catch(e=>toast('تعذر تحديث البيانات: '+e.message, 6000)).finally(()=>{ chip.hidden=true; });
+    /* تحديث من السيرفر بالخلفية، مع إعادة محاولة؛ وإذا فشل تبقى إشارة واضحة قابلة للضغط بدل البقاء على بيانات قديمة بصمت */
+    const sync=async(tries)=>{ chip.hidden=false; chip.classList.remove('err'); chip.textContent='جاري التحديث…'; chip.onclick=null;
+      try{ await DB.loadAll(); buildSiteIdx(); render(); chip.hidden=true; }
+      catch(e){ if(tries>0){ await new Promise(r=>setTimeout(r,2500)); return sync(tries-1); }
+        chip.classList.add('err'); chip.textContent='⚠ البيانات غير محدّثة · اضغط للمحاولة'; chip.onclick=()=>sync(1); toast('تعذر تحديث البيانات: '+(e.message||e), 8000); } };
+    sync(2);
   } else {
     try{ await DB.loadAll(); }catch(e){ toast('تعذر تحميل البيانات: '+e.message, 6000); }
     buildSiteIdx(); applyRole(); fillDistrictSelects(); bindSelPairs();

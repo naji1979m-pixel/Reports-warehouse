@@ -2107,7 +2107,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.15-5';
+const APP_VER='2026.12.15-6';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -4230,7 +4230,7 @@ function renderGovPanel(){
   fp.addEventListener('paste', e=>{ e.preventDefault(); e.stopPropagation(); const f=[...(e.clipboardData?.files||[])][0];
     if(f){ toast('تم استلام الملف: '+f.name); go(f); return; }
     const rows=rowsFromText(e.clipboardData?.getData('text/plain')||''); if(rows.length) importGovRows(rows, 'خلايا ملصوقة من Excel', gov);
-    else toast('ما وصل ملف. انسخ ملف Excel نفسه أو انسخ الخلايا مع صف العناوين', 5000); fp.value=''; });
+    else toast(IS_IOS? 'الآيفون ما يسمح بلصق الملفات. اضغط زر «تحميل ملف المحافظة» واختر الملف من «الملفات»' : 'ما وصل ملف. انسخ ملف Excel نفسه أو انسخ الخلايا مع صف العناوين', 6000); fp.value=''; });
   fp.addEventListener('input', ()=>{ const rows=rowsFromText(fp.value); if(rows.length){ importGovRows(rows,'خلايا ملصوقة من Excel',gov); fp.value=''; } });
 }
 async function importGovFile(file, gov){
@@ -4299,7 +4299,7 @@ function renderDistPanel(openPicker){
     const t=e.clipboardData?.getData('text/plain')||'';
     const rows=rowsFromText(t);
     if(rows.length){ importSiteRows(rows, 'خلايا ملصوقة من Excel', gov, dist); }
-    else toast('ما وصل ملف. انسخ ملف Excel نفسه (من الملفات أو الواتساب) أو انسخ الخلايا مع صف العناوين', 5000);
+    else toast(IS_IOS? 'الآيفون ما يسمح بلصق الملفات. اضغط زر «تحميل ملف الحي» واختر الملف من «الملفات»' : 'ما وصل ملف. انسخ ملف Excel نفسه (من الملفات أو الواتساب) أو انسخ الخلايا مع صف العناوين', 6000);
     fp.value='';
   });
   fp.addEventListener('input', ()=>{ const rows=rowsFromText(fp.value); if(rows.length){ importSiteRows(rows,'خلايا ملصوقة من Excel',gov,dist); fp.value=''; } });

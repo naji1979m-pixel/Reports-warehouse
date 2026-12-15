@@ -2128,7 +2128,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.15-7';
+const APP_VER='2026.12.15-8';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -3796,10 +3796,13 @@ function mustSet(){
   const {list,f,t,d,g}=reportSet(); const c=$('#mCon')? $('#mCon').value : '';
   const L0=list.filter(v=>!c || (v.contractor||'')===c);
   /* المنجز فقط: معاينة مرتبطة بموقع من قائمة المستهدف، وأول معاينة للموقع فقط (التكرار ما يُحسب مرتين) */
-  const first=new Map(); [...S.visits].sort((a,b)=>(a.visit_date||'').localeCompare(b.visit_date||'')||String(a.created_at||'').localeCompare(String(b.created_at||''))).forEach(v=>{ if(v.site_id && !first.has(v.site_id)) first.set(v.site_id, v.id); });
-  const L1=L0.filter(v=>v.site_id && first.get(v.site_id)===v.id);
+  /* المحافظة اللي ما لها ملف مواقع مستهدفة (مثل القيصومة): كل معاينات الملف تدخل، وكل موقع (حصر/عداد/حساب) مرة وحدة */
+  const govSites=new Set(S.sites.map(x=>x.governorate||CONFIG.DEFAULT_GOV)); const noT=v=>!govSites.has(v.governorate||CONFIG.DEFAULT_GOV);
+  const key=v=> v.site_id? 's:'+v.site_id : noT(v)? (v.hesr_no?'h:'+v.hesr_no : v.meter_no?'m:'+v.meter_no : v.account_no?'a:'+v.account_no : 'v:'+v.id) : null;
+  const first=new Map(); [...S.visits].sort((a,b)=>(a.visit_date||'').localeCompare(b.visit_date||'')||String(a.created_at||'').localeCompare(String(b.created_at||''))).forEach(v=>{ const k=key(v); if(k && !first.has(k)) first.set(k, v.id); });
+  const L1=L0.filter(v=>{ const k=key(v); return k && first.get(k)===v.id; });
   const L=L1.filter(v=>(v.result||'').trim());
-  const out=L0.filter(v=>!v.site_id).length, rep=L0.length-L1.length-out, nores=L1.length-L.length;
+  const out=L0.filter(v=>!v.site_id && !noT(v)).length, rep=L0.length-L1.length-out, nores=L1.length-L.length;
   return {L,f,t,d,g,c,out,rep,nores};
 }
 function renderMustBox(){

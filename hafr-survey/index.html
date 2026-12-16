@@ -561,7 +561,27 @@ function tr(s){
   if(LANG!=='en' || s==null) return s; s=String(s); if(!/[\u0600-\u06FF]/.test(s)) return s;
   if(!TR_RE){ const keys=Object.keys(EN_DICT).sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
     TR_RE=new RegExp('(?<![\\u0600-\\u06FF])('+keys.join('|')+')(?![\\u0600-\\u06FF])','g'); }
-  return s.replace(TR_RE, m=>EN_DICT[m]).replace(/،/g,',').replace(/؛/g,';').replace(/؟/g,'?');
+  s=s.replace(TR_RE, m=>EN_DICT[m]).replace(/،/g,',').replace(/؛/g,';').replace(/؟/g,'?').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  /* شبكة أمان: أي كلمة عربية بقيت (ملاحظات، أسماء) تُترجم كلمة بكلمة، وإلا تُكتب بحروف إنجليزية */
+  return /[؀-ۿ]/.test(s) ? s.replace(/[؀-ۿـ]+/g, enWord).replace(/\s{2,}/g,' ') : s;
+}
+const EN_WORDS={"ناجي":"Naji","عبدالله":"Abdullah","عبد":"Abd","الله":"Allah","المطيري":"Al-Mutairi","مجاهد":"Mujahid","الجميلي":"Al-Jumaili","عمرو":"Amr","قاسم":"Qasim","لمى":"Lama","العنزي":"Al-Anazi","بدر":"Badr","سالم":"Salem","الشمري":"Al-Shammari","صالح":"Saleh","فيصل":"Faisal","مقبل":"Muqbil","محمد":"Mohammed","أحمد":"Ahmed","احمد":"Ahmed","خالد":"Khalid","فهد":"Fahad","سعد":"Saad","سعود":"Saud","عبدالعزيز":"Abdulaziz","عبدالرحمن":"Abdulrahman","عبدالمجيد":"Abdulmajeed","سلطان":"Sultan","تركي":"Turki","نايف":"Naif","عايض":"Ayedh","القحطاني":"Al-Qahtani","البقمي":"Al-Buqami","العتيبي":"Al-Otaibi","الدوسري":"Al-Dosari","الرمضان":"Al-Ramadan","حسين":"Hussain","علي":"Ali","حسن":"Hassan","عمر":"Omar","يوسف":"Yousef","إبراهيم":"Ibrahim","ابراهيم":"Ibrahim","منصور":"Mansour","ماجد":"Majed","مشعل":"Mishal","بندر":"Bandar","رناد":"Renad","منيرة":"Munirah","الرويس":"Al-Ruwais","العمار":"Al-Ammar","اللحيدان":"Al-Luhaidan","الشهري":"Al-Shehri","الحربي":"Al-Harbi","الظفيري":"Al-Dhafeeri","الرشيدي":"Al-Rashidi","فأس":"Faas","الحفر":"Al-Hafr","م/":"Eng.","م":"Eng.","المهندس":"Eng.","مهندس":"Engineer","تم":"done","الكشف":"inspection","كشف":"inspection","على":"on","الموقع":"site","موقع":"site","العداد":"meter","عداد":"meter","المنزل":"house","منزل":"house","البيت":"house","بيت":"house","سكني":"residential","تجاري":"commercial","حكومي":"government","يوجد":"there is","لا":"no","لايوجد":"none","تعدي":"encroachment","تعدى":"encroachment","التعدي":"the encroachment","التعدى":"the encroachment","تعديات":"encroachments","ازالة":"removal","إزالة":"removal","الازالة":"removal","الإزالة":"removal","فصل":"disconnection","التنفيذ":"execution","تنفيذ":"execution","و":"and","في":"in","من":"from","مع":"with","الى":"to","إلى":"to","عن":"about","رقم":"No.","الحصر":"survey","حصر":"survey","المخالفة":"violation","مخالفة":"violation","الزيارة":"visit","زيارة":"visit","قراءة":"reading","القراءة":"reading","المحبس":"valve","محبس":"valve","مفتوح":"open","مغلق":"closed","مقفل":"locked","سليم":"OK","تالف":"damaged","مكسور":"broken","عطلان":"faulty","تسريب":"leak","مأهول":"occupied","ماهول":"occupied","مهجور":"abandoned","غير":"not","أرض":"land","ارض":"land","فضاء":"vacant","محل":"shop","محلات":"shops","مسجد":"mosque","مدرسة":"school","عمارة":"building","شقة":"apartment","شقق":"apartments","فيلا":"villa","استراحة":"rest house","توصيلة":"connection","توصيل":"connection","مباشرة":"direct","مباشر":"direct","خط":"line","خطوط":"lines","ماء":"water","مياه":"water","المياه":"water","العقار":"property","عقار":"property","حالة":"status","نوع":"type","الحي":"district","حي":"district","أحياء":"districts","لأحياء":"districts of","المحافظة":"governorate","محافظة":"governorate","المقاول":"contractor","مقاول":"contractor","شركة":"company","للمقاولات":"contracting","مندوب":"representative","المراقب":"supervisor","ملاحظات":"notes","الملاحظات":"notes","ملاحظة":"note","صورة":"photo","صور":"photos","الصور":"photos","بدون":"without","وجود":"presence","عدم":"no","قبل":"before","بعد":"after","اليوم":"today","أمس":"yesterday","نعم":"yes","الإجراء":"action","الاجراء":"action","اجراء":"action","إجراء":"action","ولا":"and no","يوجد":"there is","وفصل":"and disconnected","وتم":"and done","تمت":"done","يتم":"is done","لم":"not","الحساب":"account","حساب":"account","المشترك":"subscriber","مشترك":"subscriber","الصرف":"sewer","صرف":"sewer","الصحي":"sanitary","صحي":"sanitary","الشبكة":"network","شبكة":"network","العامة":"public","عام":"public","خزان":"tank","الخزان":"tank","مضخة":"pump","ماطور":"pump","سحب":"suction","تحت":"under","الإنشاء":"construction","الانشاء":"construction","انشاء":"construction","قيد":"under","مسكون":"inhabited","خالي":"empty","خالية":"empty","مستودع":"warehouse","مزرعة":"farm","ورشة":"workshop","صناعي":"industrial","زراعي":"agricultural","جديد":"new","قديم":"old","تحويل":"diversion","تجاوز":"bypass","بالخط":"to the line","الرئيسي":"main","رئيسي":"main","قبل العداد":"before meter","المالك":"owner","مالك":"owner","ساكن":"resident","السكان":"residents","مستأجر":"tenant","الباب":"door","الحوش":"yard","السطح":"roof","داخل":"inside","خارج":"outside","امام":"in front of","أمام":"in front of","جانب":"side","يوجدتعدي":"encroachment exists"};
+const AR2EN={'ا':'a','أ':'a','إ':'i','آ':'aa','ب':'b','ت':'t','ث':'th','ج':'j','ح':'h','خ':'kh','د':'d','ذ':'dh','ر':'r','ز':'z','س':'s','ش':'sh','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'q','ك':'k','ل':'l','م':'m','ن':'n','ه':'h','و':'w','ي':'y','ى':'a','ء':'','ئ':'e','ؤ':'o','ة':'ah','ـ':''};
+function enWord(w){
+  w=w.replace(/[ً-ْـ]/g,''); if(!w) return '';
+  if(EN_WORDS[w]) return EN_WORDS[w]; if(EN_DICT[w]) return EN_DICT[w];
+  for(const pre of ['وال','بال','لل','فال','و','ب','ل','ف']){ if(w.length>pre.length+1 && w.startsWith(pre)){ const r=w.slice(pre.length), r2=(pre.endsWith('ل')&&pre!=='ل'?'':'')+r;
+      const hit=EN_WORDS[r]||EN_DICT[r]||EN_WORDS['ال'+r]||EN_DICT['ال'+r]; if(hit){ const p0={'و':'and ','ب':'by ','ل':'for ','ف':'so ','وال':'and the ','بال':'by the ','لل':'for the ','فال':'so the '}[pre]; return p0+hit; } } }
+  return translit(w);
+}
+function translit(w){
+  let pre='', x=w; if(/^ال/.test(x) && x.length>3){ pre='Al-'; x=x.slice(2); }
+  let out=''; for(let i=0;i<x.length;i++){ const c=x[i], prev=x[i-1], next=x[i+1];
+    if(c==='ي'){ out+= (i===0||'اوي'.includes(prev||'')) ? 'y' : (i===x.length-1? 'i' : (next==='ة'? 'iy' : 'i')); continue; }
+    if(c==='و'){ out+= (i===0||'اوي'.includes(prev||'')) ? 'w' : (i===x.length-1? 'u':'u'); continue; }
+    out+= AR2EN[c]??''; }
+  out=out.replace(/iyah$/,'iyah').replace(/eeah$/,'iyah').replace(/aa+/g,'aa').replace(/(.)\1\1+/g,'$1$1');
+  const word=pre+out; return word.charAt(0).toUpperCase()+word.slice(1).replace(/-(.)/,(m,c)=>'-'+c.toUpperCase());
 }
 function setLang(l){ try{ localStorage.setItem('hs_lang', l); }catch(_){} location.reload(); }
 if(LANG==='en'){
@@ -2132,7 +2152,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.16-1';
+const APP_VER='2026.12.16-2';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -2592,7 +2612,7 @@ function propType(v){ const t=normalize(String(v.property||'')).replace(/[أإآ
 const PROP_STATES=['مأهول','غير مأهول','مهجور','مغلق','تحت الإنشاء','أرض فضاء'];
 async function fetchRawTexts(list){ const out=new Map(); if(MODE!=='cloud') { list.forEach(v=>v.raw_text&&out.set(v.id,v.raw_text)); return out; }
   const ids=list.map(v=>v.id); for(let i=0;i<ids.length;i+=150){ const {data}=await sb.from('survey_visits').select('id,raw_text').in('id', ids.slice(i,i+150)); (data||[]).forEach(r=>out.set(r.id, r.raw_text||'')); } return out; }
-function initiativeTitle(g){ return 'تقرير مبادرة المسح الميداني'+(g? ' لأحياء '+g : ' · الوحدة الشمالية'); }
+function initiativeTitle(g){ if(LANG==='en') return 'Field Survey Initiative Report — '+(g? tr(g)+' Districts' : 'Northern Unit'); return 'تقرير مبادرة المسح الميداني'+(g? ' لأحياء '+g : ' · الوحدة الشمالية'); }
 async function exportExcelWithPhotos(){
   const {list,f,t,d,g}=reportSet(); const st=stats(list); const ds=districtStats(list, g, d);
   const planned = ds.reduce((a,r)=>a+r.planned,0), done=ds.reduce((a,r)=>a+r.done,0);

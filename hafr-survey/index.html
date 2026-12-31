@@ -2173,13 +2173,17 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.31-4';
+const APP_VER='2026.12.31-5';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
   setTimeout(chk, 1500); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) chk(); }); })();
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-function saveBlob(blob, name){
+/* اسم ملف قصير: عدة أحياء تُكتب بعددها، والاسم لا يتجاوز حد الآيفون (الأسماء الطويلة تفشل المشاركة والحفظ) */
+const distTag = d => !d? '' : String(d).includes('، ')? `${String(d).split('، ').length}_أحياء` : d;
+function safeName(name){ name=String(name).replace(/[\\\/:*?"<>|]+/g,'_').replace(/([^_]+،_?){2,}[^_]+/g, m=>`${m.split('،').length}_أحياء`);
+  const m=name.match(/^(.*?)(\.[a-z0-9]{2,5})$/i), base=m?m[1]:name, ext=m?m[2]:''; return (base.length>90? base.slice(0,90) : base)+ext; }
+function saveBlob(blob, name){ name=safeName(name);
   const go=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.rel='noopener'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000); };
   const ua=navigator.userActivation; const needTap = IS_IOS || (ua && !ua.isActive);
   if(!needTap){ go(); return Promise.resolve(); }
@@ -4183,7 +4187,7 @@ async function exportMust(kind){
   const CT=mustContract(cf).filter(([k,v])=>v); cf.logo=await mustLogo(cf);
   const title='تقرير المستخلص'+(cf.mNo?' رقم '+cf.mNo:'');
   const sub=`${periodText(f,t)} · ${scopeText(g,d)}${c?' · المقاول: '+c:''}`;
-  const nm=['مستخلص', cf.mNo, g||'الوحدة الشمالية', d, f, t, today()].filter(Boolean).join('_').replace(/[·\/\\:*?"<>|\s]+/g,'_').replace(/_+/g,'_');
+  const nm=['مستخلص', cf.mNo, g||'الوحدة الشمالية', distTag(d), f, t, today()].filter(Boolean).join('_').replace(/[·\/\\:*?"<>|\s]+/g,'_').replace(/_+/g,'_');
   const coords=v=> v.lat!=null && v.lat!=='' ? `${(+v.lat).toFixed(6)}, ${(+v.lng).toFixed(6)}` : '';
   const sums=mustSums(L);
   /* رقم الزيارة (SWA-…) من التقرير الشامل لمعاينات التعدي فقط: نفس الموقع (30 متر) أو نفس رقم العداد/الحصر */

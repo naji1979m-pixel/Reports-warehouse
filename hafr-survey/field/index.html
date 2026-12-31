@@ -160,10 +160,39 @@ async function viewHome(){
   $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
     <div class="kpis"><div><b>${td.length}</b><small>رصدات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
     ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
-    <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} صورة${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
+    <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} صورة${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
       <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
     <div class="foot"><button class="btn pri big" id="newRec">＋ رصدة جديدة</button></div>`;
+  $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
   $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm(); if($('#syncNow')) $('#syncNow').onclick=()=>syncAll(true);
+}
+
+/* ===== تفاصيل الرصدة والحذف ===== */
+const DEL_HOURS=24;
+function canDel(r){ return r.status!=='sent' || S.member.role==='admin' || (Date.now()-new Date(r.created_at).getTime() < DEL_HOURS*3600e3); }
+async function viewRec(id){
+  const r=await IDB.get('recs',id); if(!r) return viewHome();
+  const imgs=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) imgs.push(URL.createObjectURL(p.blob)); }
+  const V=r.viol||{}; const rows=[['النوع',r.rec_kind],['المحافظة / الحي',`${r.governorate} · ${r.district}`],['رقم الحصر',r.hesr_no],['رقم العداد',r.meter_no],['رقم الحساب',r.account_no],['قراءة العداد',r.meter_reading],['النتيجة',r.result],['التسريب',r.leak===true?'يوجد':r.leak===false?'لا يوجد':''],['المحبس',r.valve],['حالة العداد',r.meter_condition],['العقار',r.property],
+    ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} (±${r.gps_acc} م)`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
+  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل الرصدة</h2></div>
+    <div class="card"><span class="pill ${r.status==='sent'?'p-ok':'p-wait'}">${r.status==='sent'?'✓ أُرسلت للمنصة':'⏳ محفوظة في الجوال'}</span>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin-top:10px;font-size:14px">${rows.map(([l,x])=>`<span class="hint">${l}</span><b style="word-break:break-word">${esc(x)}</b>`).join('')}</div>
+      ${r.notes&&!r.viol?`<p class="hint" style="margin-top:10px">${esc(r.notes)}</p>`:''}
+      ${imgs.length?`<div class="photos">${imgs.map(u=>`<div><img src="${u}" alt=""></div>`).join('')}</div>`:(r.status==='sent'?'<p class="hint">الصور محفوظة في المنصة.</p>':'')}</div>
+    ${canDel(r)? `<button class="btn red big" id="del">🗑️ حذف الرصدة</button><p class="hint" style="text-align:center">${r.status==='sent'? (S.member.role==='admin'?'بتنحذف من المنصة نهائياً مع صورها.':`بتنحذف من المنصة مع صورها. الحذف متاح خلال ${DEL_HOURS} ساعة من التسجيل.`) : 'الرصدة ما انرسلت بعد، بتنحذف من الجوال.'}</p>`
+      : `<p class="hint" style="text-align:center">مضى أكثر من ${DEL_HOURS} ساعة على الرصدة، وحذفها صار من صلاحية مدير المبادرة في المنصة.</p>`}`;
+  $('#back').onclick=viewHome;
+  if($('#del')) $('#del').onclick=async()=>{ if(!confirm('متأكد تبي تحذف هذي الرصدة؟ ما تقدر ترجعها.')) return; const b=$('#del'); b.disabled=true; b.textContent='جاري الحذف…';
+    try{ if(r.status==='sent' || r.visit_ok){ if(!navigator.onLine) throw new Error('offline');
+        const paths=[]; r.photos.forEach(pid=>paths.push(`${r.id}/${pid}.jpg`,`${r.id}/${pid}_t.jpg`));
+        if(paths.length) await sb.storage.from(CONFIG.BUCKET).remove(paths).catch(()=>{});
+        await sb.from('survey_media').delete().eq('visit_id',r.id);
+        const q=await sb.from('survey_visits').delete().eq('id',r.id).select('id'); if(q.error) throw q.error;
+        if(!q.data || !q.data.length){ const c=await sb.from('survey_visits').select('id').eq('id',r.id).maybeSingle(); if(c.data) throw new Error('denied'); } }
+      for(const pid of r.photos) await IDB.del('photos',pid).catch(()=>{}); await IDB.del('recs',r.id);
+      toast('انحذفت الرصدة ✓'); viewHome(); }
+    catch(e){ b.disabled=false; b.textContent='🗑️ حذف الرصدة'; toast(e.message==='offline'?'الحذف من المنصة يحتاج إنترنت':e.message==='denied'?'ما عندك صلاحية حذف هذي الرصدة من المنصة':'تعذر الحذف: '+(e.message||''),4500); } };
 }
 
 /* ===== GPS ===== */

@@ -292,3 +292,11 @@ drop policy if exists rq_sel on survey_requests; create policy rq_sel on survey_
 drop policy if exists ri_sel on survey_request_items; create policy ri_sel on survey_request_items for select using ((select survey_role()) in ('admin','editor','viewer'));
 drop policy if exists d_sel on survey_daily; create policy d_sel on survey_daily for select using ((select survey_role()) in ('admin','editor','viewer'));
 drop policy if exists st_sel on survey_statements; create policy st_sel on survey_statements for select using ((select survey_role()) in ('admin','editor','viewer'));
+
+-- حذف الرصدات الميدانية: المراقب يحذف رصدته خلال 24 ساعة، والمدير في أي وقت
+drop policy if exists v_del on survey_visits;
+create policy v_del on survey_visits for delete using ((select survey_role()) = 'admin' or ((select survey_role()) in ('inspector','contractor') and owner = (select auth.uid()) and source = 'field' and created_at > now() - interval '24 hours'));
+drop policy if exists md_del on survey_media;
+create policy md_del on survey_media for delete using ((select survey_role()) in ('admin','editor') or exists (select 1 from survey_visits v where v.id = visit_id and v.owner = (select auth.uid()) and v.source = 'field'));
+drop policy if exists sm_del on storage.objects;
+create policy sm_del on storage.objects for delete using (bucket_id = 'survey-media' and ((select survey_role()) in ('admin','editor') or exists (select 1 from survey_visits v where v.id::text = (storage.foldername(name))[1] and v.owner = (select auth.uid()) and v.source = 'field')));

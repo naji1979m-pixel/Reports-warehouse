@@ -160,7 +160,7 @@ async function viewHome(){
   $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
     <div class="kpis"><div><b>${td.length}</b><small>رصدات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
     ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
-    <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} صورة${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
+    <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
       <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
     <div class="foot"><button class="btn pri big" id="newRec">＋ رصدة جديدة</button></div>`;
   $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
@@ -175,10 +175,10 @@ async function pullMine(){
     const {data,error}=await sb.from('survey_visits').select('id,visit_date,governorate,district,hesr_no,meter_no,account_no,meter_reading,lat,lng,gps_acc,result,leak,valve,meter_condition,property,notes,viol,rec_kind,created_at').eq('owner',S.user.id).gte('created_at',since).order('created_at',{ascending:false}).limit(300);
     if(error || !data) return;
     const ids=data.map(v=>v.id); const media={};
-    for(let i=0;i<ids.length;i+=80){ const q=await sb.from('survey_media').select('id,visit_id').in('visit_id',ids.slice(i,i+80)); (q.data||[]).forEach(x=>(media[x.visit_id]=media[x.visit_id]||[]).push(x.id)); }
+    for(let i=0;i<ids.length;i+=80){ const q=await sb.from('survey_media').select('id,visit_id,path').in('visit_id',ids.slice(i,i+80)); (q.data||[]).forEach(x=>(media[x.visit_id]=media[x.visit_id]||[]).push(x)); }
     const local=await IDB.all('recs'); const have=new Set(local.map(r=>r.id)), srv=new Set(ids); let changed=false;
     for(const v of data){ if(have.has(v.id)) continue; changed=true;
-      await IDB.put('recs',{...v, rec_kind:v.rec_kind||'معاينة', owner:S.user.id, owner_name:S.member.full_name, role:S.member.role, status:'sent', visit_ok:true, photos:media[v.id]||[], sentPhotos:media[v.id]||[], hesr_no:v.hesr_no||'', meter_no:v.meter_no||'', account_no:v.account_no||'', meter_reading:v.meter_reading||''}); }
+      await IDB.put('recs',{...v, rec_kind:v.rec_kind||'معاينة', owner:S.user.id, owner_name:S.member.full_name, role:S.member.role, status:'sent', visit_ok:true, photos:(media[v.id]||[]).map(x=>x.id), sentPhotos:(media[v.id]||[]).map(x=>x.id), paths:Object.fromEntries((media[v.id]||[]).map(x=>[x.id,x.path])), hesr_no:v.hesr_no||'', meter_no:v.meter_no||'', account_no:v.account_no||'', meter_reading:v.meter_reading||''}); }
     /* رصدات انحذفت من المنصة: نشيلها من القائمة */
     for(const r of local){ if(r.owner===S.user.id && r.status==='sent' && r.created_at>=since && !srv.has(r.id)){ await IDB.del('recs',r.id); changed=true; } }
     if(changed && !$('#save') && !$('#del')) viewHome();
@@ -190,20 +190,20 @@ const DEL_HOURS=24;
 function canDel(r){ return r.status!=='sent' || S.member.role==='admin' || (Date.now()-new Date(r.created_at).getTime() < DEL_HOURS*3600e3); }
 async function viewRec(id){
   const r=await IDB.get('recs',id); if(!r) return viewHome();
-  const imgs=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) imgs.push(URL.createObjectURL(p.blob)); }
+  const imgs=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) imgs.push({u:URL.createObjectURL(p.blob), v:p.kind==='video'}); }
   const V=r.viol||{}; const rows=[['النوع',r.rec_kind],['المحافظة / الحي',`${r.governorate} · ${r.district}`],['رقم الحصر',r.hesr_no],['رقم العداد',r.meter_no],['رقم الحساب',r.account_no],['قراءة العداد',r.meter_reading],['النتيجة',r.result],['التسريب',r.leak===true?'يوجد':r.leak===false?'لا يوجد':''],['المحبس',r.valve],['حالة العداد',r.meter_condition],['العقار',r.property],
     ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} (±${r.gps_acc} م)`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل الرصدة</h2></div>
     <div class="card"><span class="pill ${r.status==='sent'?'p-ok':'p-wait'}">${r.status==='sent'?'✓ أُرسلت للمنصة':'⏳ محفوظة في الجوال'}</span>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin-top:10px;font-size:14px">${rows.map(([l,x])=>`<span class="hint">${l}</span><b style="word-break:break-word">${esc(x)}</b>`).join('')}</div>
       ${r.notes&&!r.viol?`<p class="hint" style="margin-top:10px">${esc(r.notes)}</p>`:''}
-      ${imgs.length?`<div class="photos">${imgs.map(u=>`<div><img src="${u}" alt=""></div>`).join('')}</div>`:(r.status==='sent'?'<p class="hint">الصور محفوظة في المنصة.</p>':'')}</div>
+      ${imgs.length?`<div class="photos">${imgs.map(x=>`<div>${x.v?`<video src="${x.u}" controls playsinline style="width:100%;height:100%;object-fit:cover"></video>`:`<img src="${x.u}" alt="">`}</div>`).join('')}</div>`:(r.status==='sent'?'<p class="hint">الصور محفوظة في المنصة.</p>':'')}</div>
     ${canDel(r)? `<button class="btn red big" id="del">🗑️ حذف الرصدة</button><p class="hint" style="text-align:center">${r.status==='sent'? (S.member.role==='admin'?'بتنحذف من المنصة نهائياً مع صورها.':`بتنحذف من المنصة مع صورها. الحذف متاح خلال ${DEL_HOURS} ساعة من التسجيل.`) : 'الرصدة ما انرسلت بعد، بتنحذف من الجوال.'}</p>`
       : `<p class="hint" style="text-align:center">مضى أكثر من ${DEL_HOURS} ساعة على الرصدة، وحذفها صار من صلاحية مدير المبادرة في المنصة.</p>`}`;
   $('#back').onclick=viewHome;
   if($('#del')) $('#del').onclick=async()=>{ if(!confirm('متأكد تبي تحذف هذي الرصدة؟ ما تقدر ترجعها.')) return; const b=$('#del'); b.disabled=true; b.textContent='جاري الحذف…';
     try{ if(r.status==='sent' || r.visit_ok){ if(!navigator.onLine) throw new Error('offline');
-        const paths=[]; r.photos.forEach(pid=>paths.push(`${r.id}/${pid}.jpg`,`${r.id}/${pid}_t.jpg`));
+        const paths=[]; r.photos.forEach(pid=>paths.push((r.paths&&r.paths[pid])||`${r.id}/${pid}.jpg`,`${r.id}/${pid}_t.jpg`));
         if(paths.length) await sb.storage.from(CONFIG.BUCKET).remove(paths).catch(()=>{});
         await sb.from('survey_media').delete().eq('visit_id',r.id);
         const q=await sb.from('survey_visits').delete().eq('id',r.id).select('id'); if(q.error) throw q.error;
@@ -226,11 +226,11 @@ function paintGps(){ const el=$('#gps'); if(!el) return; const g=S.gps;
   el.className='gps '+cls; el.innerHTML=`📍 <span dir="ltr">${g.lat.toFixed(6)}, ${g.lng.toFixed(6)}</span> <span style="margin-inline-start:auto">الدقة ±${Math.round(g.acc)} م</span>`; }
 
 /* ===== الصور: من الكاميرا مباشرة، مع ختم التاريخ والإحداثيات ===== */
-async function stampPhoto(file){
+async function stampPhoto(file, label){
   const bmp=await createImageBitmap(file); const max=1600, k=Math.min(1, max/Math.max(bmp.width,bmp.height));
   const W=Math.round(bmp.width*k), H=Math.round(bmp.height*k); const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'); x.drawImage(bmp,0,0,W,H);
   const g=S.gps&&!S.gps.err? S.gps : null; const d=new Date();
-  const line1=`${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`, line2= g? `${g.lat.toFixed(6)}, ${g.lng.toFixed(6)} (±${Math.round(g.acc)}m)` : 'GPS: —';
+  const line1=`${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}${label?' · '+label:''}`, line2= g? `${g.lat.toFixed(6)}, ${g.lng.toFixed(6)} (±${Math.round(g.acc)}m)` : 'GPS: —';
   const fs=Math.max(16, Math.round(W/40)); x.font=`600 ${fs}px system-ui, sans-serif`; const pad=fs*.5, bh=fs*2.6;
   x.fillStyle='rgba(0,0,0,.55)'; x.fillRect(0,H-bh,W,bh); x.fillStyle='#fff'; x.textBaseline='middle'; x.direction='ltr'; x.textAlign='left';
   x.fillText(line1, pad, H-bh+fs*.8); x.fillText(line2, pad, H-bh+fs*1.85);
@@ -268,8 +268,11 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
       <label class="f">صفة المخالف<select class="in" data-v2="capacity"><option value="">—</option>${['مالك','مستأجر','مقاول/عامل','أخرى'].map(o=>`<option ${o===F.viol.capacity?'selected':''}>${o}</option>`).join('')}</select></label>` : ''}
     <label class="f">الإجراء المتخذ في الموقع<select class="in" data-v2="action"><option value="">—</option>${['إزالة التعدي','فصل الخدمة','إنذار المخالف','تحرير محضر ضبط','رفع للمعالجة'].map(o=>`<option ${o===F.viol.action?'selected':''}>${o}</option>`).join('')}</select></label>
     <div class="hint">الصور إلزامية للمخالفة: صورتين على الأقل (المخالفة + الموقع العام).</div></div>` : ''}
-  <div class="card"><h3 class="req" style="display:inline">الصور</h3> <span class="hint">من الكاميرا مباشرة، وينختم عليها التاريخ والإحداثيات</span>
-    <div style="margin-top:8px"><label class="btn pri" style="width:100%">📷 التقاط صورة<input type="file" accept="image/*" capture="environment" id="cam" hidden></label></div>
+  <div class="card"><h3 class="req" style="display:inline">الصور والفيديو</h3> <span class="hint">صور الكاميرا ينختم عليها التاريخ والإحداثيات</span>
+    <div class="grid2" style="margin-top:8px"><label class="btn pri">📷 تصوير صورة<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>
+      <label class="btn pri">🎥 تصوير فيديو<input type="file" accept="video/*" capture="environment" id="vid" hidden></label>
+      <label class="btn">🖼️ من الأستديو<input type="file" accept="image/*,video/*" multiple id="gal" hidden></label>
+      <button type="button" class="btn" id="pasteBtn">📋 لصق صورة</button></div>
     <div class="photos" id="ph"></div>
     <label class="f" style="margin-top:12px">ملاحظات<textarea class="in" data-k="notes">${esc(F.notes||'')}</textarea></label></div>
   <div id="ferr"></div>
@@ -282,17 +285,38 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     if(k==='rec_kind'){ F.rec_kind=v; if(v==='مخالفة' && !F.result) F.result=R_BAD; renderForm(); return; }
     if(k==='known'){ F.viol.known=v; renderForm(); return; }
     if(k==='leak') F.leak= v==='يوجد تسريب'; else F[k]=v; b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); });
-  $('#cam').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; toast('جاري تجهيز الصورة…',1500);
-    try{ const blob=await stampPhoto(f); S.photos.push({id:uid(), blob, url:URL.createObjectURL(blob), at:new Date().toISOString(), gps:S.gps&&!S.gps.err? {...S.gps} : null}); paintPhotos(); }catch(err){ toast('تعذرت معالجة الصورة'); } };
+  $('#cam').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addMedia([f],'camera'); };
+  $('#vid').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addMedia([f],'camera'); };
+  $('#gal').onchange=async e=>{ const fs=[...e.target.files]; e.target.value=''; if(fs.length) await addMedia(fs,'gallery'); };
+  $('#pasteBtn').onclick=pasteFromClipboard;
   $('#save').onclick=saveRec; }
-function paintPhotos(){ const el=$('#ph'); if(!el) return; el.innerHTML=S.photos.map((p,i)=>`<div><img src="${p.url}" alt=""><button type="button" data-rm="${i}">×</button></div>`).join(''); el.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ S.photos.splice(+b.dataset.rm,1); paintPhotos(); }); }
+const MAX_VIDEO_MB=100;
+async function addMedia(files, src){
+  for(const f of files){ const isV=(f.type||'').startsWith('video/') || /\.(mov|mp4|m4v|3gp|webm)$/i.test(f.name||'');
+    const gps=S.gps&&!S.gps.err? {...S.gps} : null;
+    if(isV){ if(f.size>MAX_VIDEO_MB*1048576){ toast(`الفيديو أكبر من ${MAX_VIDEO_MB} ميجا. صوّر مقطع أقصر`,4500); continue; }
+      const ext=((f.name||'').split('.').pop()||'mp4').toLowerCase().replace(/[^a-z0-9]/g,'')||'mp4';
+      S.photos.push({id:uid(), blob:f, kind:'video', ext, mime:f.type||'video/mp4', src, url:URL.createObjectURL(f), at:new Date().toISOString(), gps}); continue; }
+    toast('جاري تجهيز الصورة…',1200);
+    let blob; try{ blob=await stampPhoto(f, src==='gallery'?'من الأستديو':src==='paste'?'صورة ملصقة':''); }catch(err){ blob=f; }
+    S.photos.push({id:uid(), blob, kind:'image', ext:'jpg', mime:'image/jpeg', src, url:URL.createObjectURL(blob), at:new Date().toISOString(), gps}); }
+  paintPhotos(); }
+async function pasteFromClipboard(){
+  try{ if(!navigator.clipboard || !navigator.clipboard.read) throw new Error('x');
+    const items=await navigator.clipboard.read(); const files=[];
+    for(const it of items){ const t=it.types.find(x=>x.startsWith('image/')); if(t){ const b=await it.getType(t); files.push(new File([b],'paste.'+(t.split('/')[1]||'png'),{type:t})); } }
+    if(!files.length) return toast('ما فيه صورة منسوخة. انسخ الصورة أول (اضغط عليها مطولاً ← نسخ) وارجع اضغط لصق',4500);
+    await addMedia(files,'paste');
+  }catch(e){ toast('اسمح للتطبيق بالوصول للحافظة لما يطلب، أو استخدم «من الأستديو»',4500); } }
+document.addEventListener('paste',e=>{ if(!$('#ph')) return; const fs=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/')); if(fs.length){ e.preventDefault(); addMedia(fs,'paste'); } });
+function paintPhotos(){ const el=$('#ph'); if(!el) return; el.innerHTML=S.photos.map((p,i)=>`<div>${p.kind==='video'?`<video src="${p.url}" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;bottom:4px;inset-inline-end:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px">🎥 فيديو</span>`:`<img src="${p.url}" alt="">`}<button type="button" data-rm="${i}">×</button></div>`).join(''); el.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ S.photos.splice(+b.dataset.rm,1); paintPhotos(); }); }
 function validate(F){ const e=[]; const g=S.gps;
   if(!g || g.err) e.push('ما تحدد الموقع. انتظر الـGPS أو تأكد إنه مفعّل'); else if(g.acc>100) e.push(`دقة الموقع ضعيفة (±${Math.round(g.acc)} م). اطلع لمكان مكشوف وانتظر شوي`);
   if(!F.district) e.push('اختر الحي'); if(!F.result) e.push('اختر نتيجة الكشف');
   if(!digits(F.hesr_no) && !digits(F.meter_no) && !digits(F.account_no) && F.rec_kind==='معاينة') e.push('أدخل رقم الحصر أو العداد أو الحساب');
-  if(!S.photos.length) e.push('التقط صورة واحدة على الأقل');
+  if(!S.photos.length) e.push('أضف صورة أو فيديو واحد على الأقل');
   if(F.rec_kind==='مخالفة'){ const v=F.viol; if(!v.type) e.push('اختر نوع المخالفة'); if(v.type==='أخرى' && !(v.type_other||'').trim()) e.push('حدد نوع المخالفة'); if(!(v.desc||'').trim()) e.push('اكتب وصف المخالفة');
-    if(v.known==='معلوم' && !(v.name||'').trim()) e.push('اكتب اسم المخالف'); if(S.photos.length<2) e.push('المخالفة تحتاج صورتين على الأقل'); }
+    if(v.known==='معلوم' && !(v.name||'').trim()) e.push('اكتب اسم المخالف'); if(S.photos.length<2) e.push('المخالفة تحتاج صورتين أو مقطعين على الأقل'); }
   return e; }
 async function saveRec(){ const F=S.form; const errs=validate(F);
   if(errs.length){ $('#ferr').innerHTML=`<div class="card" style="background:#fdecea">${errs.map(x=>`<div class="err">• ${esc(x)}</div>`).join('')}</div>`; $('#ferr').scrollIntoView({behavior:'smooth'}); return; }
@@ -304,8 +328,8 @@ async function saveRec(){ const F=S.form; const errs=validate(F);
     rec_kind:F.rec_kind, governorate:F.governorate, district:F.district, hesr_no:digits(F.hesr_no), meter_no:digits(F.meter_no), account_no:digits(F.account_no), meter_reading:digits(F.meter_reading),
     lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
     notes:[vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '),
-    viol: F.rec_kind==='مخالفة'? {...v, type:vtype} : null, photos:S.photos.map(p=>p.id) };
-  try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
+    viol: F.rec_kind==='مخالفة'? {...v, type:vtype} : null, photos:S.photos.map(p=>p.id), paths:Object.fromEntries(S.photos.map(p=>[p.id,`${F.id}/${p.id}.${p.ext||'jpg'}`])) };
+  try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, kind:p.kind||'image', ext:p.ext||'jpg', mime:p.mime||'image/jpeg', src:p.src, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
   catch(e){ b.disabled=false; b.textContent='حفظ وإرسال'; return toast('تعذر الحفظ في الجوال: '+e.message,5000); }
   lsSet('fs_last',{governorate:F.governorate, district:F.district}); stopGps();
   toast(navigator.onLine?'انحفظت، وجاري إرسالها…':'انحفظت في الجوال، وبتنرسل أول ما يرجع النت',3500);
@@ -327,12 +351,12 @@ async function sendOne(r){
     r.visit_ok=true; await IDB.put('recs',r); }
   r.sentPhotos=r.sentPhotos||[];
   for(const pid of r.photos){ if(r.sentPhotos.includes(pid)) continue; const p=await IDB.get('photos',pid); if(!p) continue;
-    const path=`${r.id}/${pid}.jpg`, tpath=`${r.id}/${pid}_t.jpg`;
-    const up=await sb.storage.from(CONFIG.BUCKET).upload(path, p.blob, {contentType:'image/jpeg', upsert:false});
+    const isV=p.kind==='video', ext=p.ext||'jpg', path=`${r.id}/${pid}.${ext}`, tpath=`${r.id}/${pid}_t.jpg`;
+    const up=await sb.storage.from(CONFIG.BUCKET).upload(path, p.blob, {contentType:p.mime||(isV?'video/mp4':'image/jpeg'), upsert:false});
     if(up.error && !/exists|Duplicate/i.test(up.error.message||'')) throw up.error;
-    const t=await makeTile(p.blob); if(t) await sb.storage.from(CONFIG.BUCKET).upload(tpath, t, {contentType:'image/jpeg', upsert:true}).catch(()=>{});
+    const t=isV? null : await makeTile(p.blob); if(t) await sb.storage.from(CONFIG.BUCKET).upload(tpath, t, {contentType:'image/jpeg', upsert:true}).catch(()=>{});
     const ph=t? await pHash(t) : null;
-    const mrow={id:pid, visit_id:r.id, type:'image', name:`field_${pid.slice(0,8)}.jpg`, path, created_at:p.at}; if(ph) mrow.phash=ph;
+    const mrow={id:pid, visit_id:r.id, type:isV?'video':'image', name:`field_${pid.slice(0,8)}.${ext}`, path, created_at:p.at}; if(ph) mrow.phash=ph;
     let mq=await sb.from('survey_media').insert(mrow); if(mq.error && /phash/.test(mq.error.message||'')){ delete mrow.phash; mq=await sb.from('survey_media').insert(mrow); }
     if(mq.error && !(mq.error.code==='23505')) throw mq.error;
     r.sentPhotos.push(pid); await IDB.put('recs',r); }
@@ -348,7 +372,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2026.12.31-f4';
+const APP_VER='2026.12.31-f5';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2e55">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الرصد الميداني">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<title>الرصد الميداني</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<style>
+:root{--navy:#0b2e55;--blue:#0061b5;--teal:#0aa59b;--bg:#eef4f9;--card:#fff;--ink:#1d2b3a;--muted:#5b7896;--line:#d6e3ef;--red:#d93025;--amber:#b26a00}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;-webkit-tap-highlight-color:transparent}
+header{background:var(--navy);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20}
+header b{font-size:17px}header small{display:block;opacity:.8;font-size:12px}
+header .sp{flex:1}.net{font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.15)}.net.off{background:#b26a00}
+main{padding:14px;max-width:640px;margin:0 auto;padding-bottom:110px}
+.card{background:var(--card);border-radius:16px;padding:14px;box-shadow:0 2px 10px rgba(11,46,85,.06);margin-bottom:12px}
+h2{margin:4px 0 10px;font-size:19px;color:var(--navy)}h3{margin:0 0 8px;font-size:16px;color:var(--navy)}
+label.f{display:grid;gap:5px;font-size:13px;color:var(--muted);margin-bottom:10px}
+.in{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
+textarea.in{min-height:80px;resize:vertical}
+.btn{font:inherit;font-weight:700;border:1px solid var(--line);background:#fff;color:var(--navy);padding:12px 16px;border-radius:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn.big{width:100%;padding:16px;font-size:17px}.btn.red{color:var(--red);border-color:#f3c0bb}
+.btn:disabled{opacity:.55}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:10px}
+.seg button{font:inherit;font-weight:700;padding:12px 6px;border-radius:12px;border:1.5px solid var(--line);background:#fff;color:var(--muted);cursor:pointer;font-size:14px}
+.seg button.on{border-color:var(--blue);background:#e8f1fb;color:var(--blue)}
+.seg.kind button.on[data-v="مخالفة"]{border-color:var(--red);background:#fdecea;color:var(--red)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gps{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:#f3f7fb;font-size:14px}
+.gps.ok{background:#e3f6f4;color:#08756e}.gps.weak{background:#fff4e0;color:var(--amber)}.gps.bad{background:#fdecea;color:var(--red)}
+.photos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.photos div{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#dde7f0}
+.photos img{width:100%;height:100%;object-fit:cover}.photos button{position:absolute;top:4px;inset-inline-start:4px;border:0;border-radius:50%;width:26px;height:26px;background:rgba(0,0,0,.6);color:#fff;font-size:15px}
+.rec{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.rec:last-child{border:0}
+.rec .t{flex:1;min-width:0}.rec .t b{display:block;font-size:14px}.rec .t small{color:var(--muted);font-size:12px}
+.pill{font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;white-space:nowrap}
+.p-wait{background:#fff4e0;color:var(--amber)}.p-ok{background:#e3f6f4;color:#08756e}.p-err{background:#fdecea;color:var(--red)}.p-v{background:#fdecea;color:var(--red)}.p-i{background:#e8f1fb;color:var(--blue)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.kpis div{background:#fff;border-radius:14px;padding:10px;text-align:center}.kpis b{display:block;font-size:22px;color:var(--navy)}.kpis small{color:var(--muted);font-size:12px}
+.hint{color:var(--muted);font-size:13px}.err{color:var(--red);font-size:14px;margin:6px 0}
+.viol{border:1.5px dashed #f3c0bb;border-radius:14px;padding:12px;margin-bottom:10px;background:#fffafa}
+.foot{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px);z-index:20}
+.foot .btn{width:100%}
+#toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:12px;z-index:99;max-width:90%;text-align:center;font-size:14px}
+.req::after{content:" *";color:var(--red)}
+</style>
+</head>
+<body>
+<header><img src="../icon-192.png" alt="" style="width:34px;height:34px;border-radius:8px;background:#fff"><div><b>الرصد الميداني</b><small>منصة المبادرات والمعاينات · الوحدة الشمالية</small></div><span class="sp"></span><span class="net" id="net">متصل</span></header>
+<main id="app"></main>
+<div id="toast" hidden></div>
+<script>
+const CONFIG={ SUPABASE_URL:'https://hdahvjrtpmkoaqyhccfy.supabase.co', SUPABASE_ANON_KEY:'sb_publishable_E7V0zSPdqH6rlSZCjXdVaQ_Rvbjn-xg', BUCKET:'survey-media',
+  GOVS:['حفر الباطن','القيصومة','الخفجي','النعيرية','القرية العليا','مليجة'],
+  DISTRICTS: {
+    'حفر الباطن': ['الإسكان','الباطن','البلدية','التلال','الخالدية','الرائد','الرابية','الربوة','الربيع','الروضة','السليمانية','الصفاء','الصناعية','العزيزية','الفيحاء','الفيصلية','المحمدية','المروج','المصيف','المنار','النايفية','النخيل','النزهة','النهضة','الوادي','الورود','فليج','قرطبة'],
+    'القيصومة': ['الأندلس','الخالدية','الروضة','الشفاء','الصناعية','العزيزية','الفيصلية','المحمدية','النسيم','الهداية']
+  } };
+const R_OK='لا يوجد تعدي', R_BAD='يوجد تعدي', R_REM='تمت الإزالة';
+const VIOL_TYPES=['توصيلة غير نظامية (بدون عداد)','ربط مباشر قبل العداد','تجاوز العداد (Bypass)','العبث بالعداد أو أختامه','إعادة التوصيل بعد الفصل','استخدام مضخة على الشبكة مباشرة','تعدٍ على خط أو محبس الشبكة','تسريب ناتج عن تعدٍ','أخرى'];
+const FIELD_ROLES=['inspector','contractor'], ROLE_NAMES={inspector:'مراقب ميداني (الشركة)',contractor:'مراقب المقاول',admin:'مدير المبادرة',editor:'مدخل بيانات',viewer:'اطلاع ومتابعة'};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>crypto.randomUUID? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});
+const today=()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const digits=s=>String(s??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g,'');
+function toast(m,ms=2800){ const t=$('#toast'); t.textContent=m; t.hidden=false; clearTimeout(t._h); t._h=setTimeout(()=>t.hidden=true,ms); }
+function lsGet(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v);}catch(e){return d;} }
+function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+async function makeTile(src, W=640, H=476){
+  try{
+    const bmp = await createImageBitmap(src instanceof Blob ? src : await (await fetch(src)).blob());
+    const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
+    x.fillStyle='#ffffff'; x.fillRect(0,0,W,H);
+    const k=Math.min(W/bmp.width, H/bmp.height), w=bmp.width*k, h=bmp.height*k;
+    x.drawImage(bmp,(W-w)/2,(H-h)/2,w,h);
+    return await new Promise(r=>c.toBlob(r,'image/jpeg',0.78));
+  }catch(e){ return null; }
+}
+/* ===== كشف الصور المكررة: بصمة الصورة (dHash 64 بت) من الصورة المصغرة الموحّدة ===== */
+/* بصمة الصورة v2: تُقص الحواف البيضاء (إطار الصورة المصغرة) ثم بصمة DCT (64 بت) تتحمل ضغط الواتساب وتصغير الحجم */
+async function pHash(blob){
+  try{
+    const bm=await createImageBitmap(blob); const W=bm.width, H=bm.height;
+    const s=document.createElement('canvas'); s.width=W; s.height=H; const sx=s.getContext('2d',{willReadFrequently:true}); sx.drawImage(bm,0,0); bm.close&&bm.close();
+    const D=sx.getImageData(0,0,W,H).data, white=(x,y)=>{ const i=(y*W+x)*4; return D[i]>=238&&D[i+1]>=238&&D[i+2]>=238; };
+    const colBar=x=>{ let w=0,n=0; for(let y=0;y<H;y+=3){ n++; if(white(x,y)) w++; } return w>=n*0.97; };
+    const rowBar=y=>{ let w=0,n=0; for(let x=0;x<W;x+=3){ n++; if(white(x,y)) w++; } return w>=n*0.97; };
+    let x0=0,x1=W-1,y0=0,y1=H-1;
+    while(x0<x1 && colBar(x0)) x0++; while(x1>x0 && colBar(x1)) x1--; while(y0<y1 && rowBar(y0)) y0++; while(y1>y0 && rowBar(y1)) y1--;
+    const mx=Math.round((x1-x0)*0.02), my=Math.round((y1-y0)*0.02); x0+=mx; x1-=mx; y0+=my; y1-=my;
+    if(x1-x0<16 || y1-y0<16){ x0=0; y0=0; x1=W-1; y1=H-1; }
+    /* لقطات الشاشة والأوراق (غالبها أبيض بنفس التصميم) تتشابه ولو اختلف محتواها، فلا تُعد مكررة إلا إذا كانت نفس الصورة تماماً */
+    let lw=0, ln=0; for(let y=y0;y<=y1;y+=4) for(let x=x0;x<=x1;x+=4){ ln++; const i=(y*W+x)*4; if(D[i]>=215&&D[i+1]>=215&&D[i+2]>=215) lw++; }
+    const isDoc = lw >= ln*0.5;
+    const N=32, a=document.createElement('canvas'); a.width=128; a.height=128; const ax=a.getContext('2d'); ax.imageSmoothingEnabled=true; ax.imageSmoothingQuality='high'; ax.drawImage(s,x0,y0,x1-x0+1,y1-y0+1,0,0,128,128);
+    const c=document.createElement('canvas'); c.width=N; c.height=N; const cx=c.getContext('2d',{willReadFrequently:true}); cx.imageSmoothingEnabled=true; cx.imageSmoothingQuality='high'; cx.drawImage(a,0,0,N,N);
+    const d=cx.getImageData(0,0,N,N).data, g=new Float64Array(N*N); for(let i=0;i<N*N;i++) g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;
+    const K=8, cs=[]; for(let u=0;u<K;u++){ cs[u]=new Float64Array(N); for(let x=0;x<N;x++) cs[u][x]=Math.cos((2*x+1)*u*Math.PI/(2*N)); }
+    const F=[]; for(let u=0;u<K;u++) for(let v=0;v<K;v++){ let sum=0; for(let y=0;y<N;y++){ const cy=cs[u][y]; for(let x=0;x<N;x++) sum+=g[y*N+x]*cy*cs[v][x]; } F.push(sum); }
+    const med=F.slice(1).sort((p,q)=>p-q)[31];
+    let hex=isDoc?'D':'p', nib=0, nb=0; for(let i=0;i<64;i++){ nib=(nib<<1)|(i>0 && F[i]>med?1:0); if(++nb===4){ hex+=nib.toString(16); nib=0; nb=0; } }
+    return hex;
+  }catch(_){ return null; }
+}
+
+/* ===== التخزين في الجوال (يعمل بدون نت) ===== */
+const IDB={ db:null, open(){ return this.db? Promise.resolve(this.db) : new Promise((res,rej)=>{ const r=indexedDB.open('field-survey',1); r.onupgradeneeded=()=>{ const d=r.result; d.createObjectStore('recs',{keyPath:'id'}); d.createObjectStore('photos',{keyPath:'id'}); }; r.onsuccess=()=>{ this.db=r.result; res(this.db); }; r.onerror=()=>rej(r.error); }); },
+  async tx(store, mode, fn){ const d=await this.open(); return new Promise((res,rej)=>{ const t=d.transaction(store,mode); const st=t.objectStore(store); const out=fn(st); t.oncomplete=()=>res(out&&out.result!==undefined? out.result : out); t.onerror=()=>rej(t.error); }); },
+  put(store,v){ return this.tx(store,'readwrite',s=>s.put(v)); }, del(store,k){ return this.tx(store,'readwrite',s=>s.delete(k)); },
+  async all(store){ const d=await this.open(); return new Promise((res,rej)=>{ const r=d.transaction(store).objectStore(store).getAll(); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); },
+  async get(store,k){ const d=await this.open(); return new Promise((res,rej)=>{ const r=d.transaction(store).objectStore(store).get(k); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); } };
+
+let sb=null; const S={user:null, member:null, form:null, photos:[], gps:null, watch:null, syncing:false};
+try{ sb=supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {auth:{persistSession:true, autoRefreshToken:true}}); }catch(e){ sb=null; }
+
+function setNet(){ const on=navigator.onLine; const n=$('#net'); n.textContent=on?'متصل':'بدون إنترنت'; n.classList.toggle('off',!on); }
+addEventListener('online',()=>{ setNet(); syncAll(); }); addEventListener('offline',setNet);
+
+/* ===== الدخول ===== */
+function viewLogin(msg){
+  $('#app').innerHTML=`<div class="card" style="margin-top:20px"><h2>تسجيل الدخول</h2><p class="hint">بنفس حسابك في منصة المبادرات والمعاينات. الحساب الجديد يحتاج موافقة مدير المبادرة.</p>
+    <label class="f">البريد الإلكتروني<input class="in" id="lE" type="email" autocomplete="username" dir="ltr"></label>
+    <label class="f">كلمة المرور<input class="in" id="lP" type="password" autocomplete="current-password" dir="ltr"></label>
+    ${msg?`<div class="err">${esc(msg)}</div>`:''}
+    <button class="btn pri big" id="lGo">دخول</button>
+    <details style="margin-top:14px"><summary class="hint" style="cursor:pointer">ما عندك حساب؟ طلب حساب جديد</summary>
+      <label class="f" style="margin-top:10px">الاسم الكامل<input class="in" id="rN"></label>
+      <label class="f">البريد الإلكتروني<input class="in" id="rE" type="email" dir="ltr"></label>
+      <label class="f">كلمة المرور (8 أحرف على الأقل)<input class="in" id="rP" type="password" dir="ltr"></label>
+      <label class="f">الجهة<select class="in" id="rR"><option value="inspector">مراقب ميداني — شركة المياه الوطنية</option><option value="contractor">مراقب المقاول</option></select></label>
+      <button class="btn big" id="rGo">إرسال طلب الحساب</button></details></div>`;
+  $('#lGo').onclick=async()=>{ const b=$('#lGo'); b.disabled=true; const {error}=await sb.auth.signInWithPassword({email:$('#lE').value.trim(), password:$('#lP').value}); b.disabled=false; if(error) return viewLogin('البريد أو كلمة المرور غير صحيحة'); boot(); };
+  $('#rGo').onclick=async()=>{ const n=$('#rN').value.trim(), e=$('#rE').value.trim(), p=$('#rP').value; if(!n||!e||p.length<8) return toast('أكمل الاسم والبريد وكلمة مرور 8 أحرف');
+    const {error}=await sb.auth.signUp({email:e, password:p, options:{data:{full_name:n, requested_role:$('#rR').value}}}); if(error) return toast('تعذر الإرسال: '+error.message,5000);
+    await sb.auth.signOut(); viewLogin('تم إرسال طلبك. بيتفعّل حسابك بعد موافقة مدير المبادرة.'); };
+}
+async function boot(){
+  setNet();
+  if(!sb){ $('#app').innerHTML='<div class="card">تعذر تحميل مكتبة الاتصال. افتح التطبيق مرة وأنت متصل بالإنترنت.</div>'; return; }
+  const {data:{session}}=await sb.auth.getSession(); if(!session) return viewLogin();
+  S.user=session.user;
+  /* بيانات العضو: من السيرفر، وإذا ما فيه نت نستخدم آخر نسخة محفوظة */
+  let m=lsGet('fs_member_'+S.user.id,null);
+  if(navigator.onLine){ const {data}=await sb.from('survey_members').select('full_name,role,approved').eq('id',S.user.id).maybeSingle(); if(data){ m=data; lsSet('fs_member_'+S.user.id, m); } }
+  if(!m || !m.approved){ $('#app').innerHTML=`<div class="card" style="margin-top:20px"><h2>بانتظار الموافقة</h2><p>حسابك (${esc(S.user.email)}) بانتظار موافقة مدير المبادرة.</p><button class="btn" id="out">خروج</button></div>`; $('#out').onclick=logout; return; }
+  S.member=m; viewHome(); syncAll();
+}
+async function logout(){ const p=(await IDB.all('recs')).filter(r=>r.status!=='sent'); if(p.length && !confirm(`فيه ${p.length} رصدة ما انرسلت. الخروج ما يحذفها، بس ما بتنرسل لين تدخل مرة ثانية. متأكد؟`)) return; await sb.auth.signOut(); viewLogin(); }
+
+/* ===== الرئيسية ===== */
+async function viewHome(){
+  stopGps();
+  const recs=(await IDB.all('recs')).filter(r=>r.owner===S.user.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  const td=recs.filter(r=>r.visit_date===today()), pend=recs.filter(r=>r.status!=='sent');
+  $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
+    <div class="kpis"><div><b>${td.length}</b><small>رصدات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
+    ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
+    <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} صورة${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
+      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
+    <div class="foot"><button class="btn pri big" id="newRec">＋ رصدة جديدة</button></div>`;
+  $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm(); if($('#syncNow')) $('#syncNow').onclick=()=>syncAll(true);
+}
+
+/* ===== GPS ===== */
+function startGps(){ stopGps(); if(!navigator.geolocation){ S.gps={err:'الجهاز ما يدعم تحديد الموقع'}; paintGps(); return; }
+  S.gps=null; paintGps();
+  S.watch=navigator.geolocation.watchPosition(p=>{ const a=p.coords.accuracy; if(!S.gps || S.gps.err || a<=S.gps.acc+5 || Date.now()-S.gps.t>15000) S.gps={lat:p.coords.latitude, lng:p.coords.longitude, acc:a, t:Date.now()}; paintGps(); },
+    e=>{ S.gps={err: e.code===1? 'رفضت صلاحية الموقع. فعّلها من إعدادات الجوال للمتصفح' : 'تعذر تحديد الموقع، تأكد إن الـGPS شغّال'}; paintGps(); }, {enableHighAccuracy:true, maximumAge:0, timeout:30000}); }
+function stopGps(){ if(S.watch!=null){ navigator.geolocation.clearWatch(S.watch); S.watch=null; } }
+function paintGps(){ const el=$('#gps'); if(!el) return; const g=S.gps;
+  if(!g){ el.className='gps'; el.innerHTML='📡 جاري تحديد الموقع…'; return; }
+  if(g.err){ el.className='gps bad'; el.innerHTML='⚠️ '+esc(g.err); return; }
+  const cls=g.acc<=20?'ok':g.acc<=60?'weak':'bad';
+  el.className='gps '+cls; el.innerHTML=`📍 <span dir="ltr">${g.lat.toFixed(6)}, ${g.lng.toFixed(6)}</span> <span style="margin-inline-start:auto">الدقة ±${Math.round(g.acc)} م</span>`; }
+
+/* ===== الصور: من الكاميرا مباشرة، مع ختم التاريخ والإحداثيات ===== */
+async function stampPhoto(file){
+  const bmp=await createImageBitmap(file); const max=1600, k=Math.min(1, max/Math.max(bmp.width,bmp.height));
+  const W=Math.round(bmp.width*k), H=Math.round(bmp.height*k); const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'); x.drawImage(bmp,0,0,W,H);
+  const g=S.gps&&!S.gps.err? S.gps : null; const d=new Date();
+  const line1=`${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`, line2= g? `${g.lat.toFixed(6)}, ${g.lng.toFixed(6)} (±${Math.round(g.acc)}m)` : 'GPS: —';
+  const fs=Math.max(16, Math.round(W/40)); x.font=`600 ${fs}px system-ui, sans-serif`; const pad=fs*.5, bh=fs*2.6;
+  x.fillStyle='rgba(0,0,0,.55)'; x.fillRect(0,H-bh,W,bh); x.fillStyle='#fff'; x.textBaseline='middle'; x.direction='ltr'; x.textAlign='left';
+  x.fillText(line1, pad, H-bh+fs*.8); x.fillText(line2, pad, H-bh+fs*1.85);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85)); return blob; }
+
+/* ===== نموذج الرصدة ===== */
+function viewForm(){
+  const last=lsGet('fs_last',{});
+  S.form={ id:uid(), rec_kind:'معاينة', governorate:last.governorate||'حفر الباطن', district:last.district||'', result:'', leak:null, valve:'', meter_condition:'', prop_type:'', prop_state:'', viol:{known:'غير معلوم'} };
+  S.photos=[]; startGps(); renderForm(); }
+function seg(name, opts, cur, cls=''){ return `<div class="seg ${cls}" data-seg="${name}">${opts.map(o=>`<button type="button" data-v="${esc(o)}" class="${cur===o?'on':''}">${esc(o)}</button>`).join('')}</div>`; }
+function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
+  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">رصدة جديدة</h2></div>
+  <div class="card"><div class="hint req" style="margin-bottom:6px">نوع الرصدة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
+    <div class="hint req" style="margin-bottom:6px">الموقع (تلقائي)</div><div class="gps" id="gps"></div>
+    <div class="grid2" style="margin-top:10px"><label class="f"><span class="req">المحافظة</span><select class="in" data-k="governorate">${CONFIG.GOVS.map(g=>`<option ${g===F.governorate?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
+      <label class="f"><span class="req">الحي</span><select class="in" data-k="district"><option value="">اختر الحي</option>${(CONFIG.DISTRICTS[F.governorate]||[]).map(d=>`<option ${d===F.district?'selected':''}>${esc(d)}</option>`).join('')}</select></label></div></div>
+  <div class="card"><h3>بيانات الموقع</h3>
+    <label class="f">رقم الحصر<input class="in" data-k="hesr_no" inputmode="numeric" dir="ltr" value="${esc(F.hesr_no||'')}"></label>
+    <div class="grid2"><label class="f">رقم العداد<input class="in" data-k="meter_no" inputmode="numeric" dir="ltr" value="${esc(F.meter_no||'')}"></label><label class="f">قراءة العداد<input class="in" data-k="meter_reading" inputmode="numeric" dir="ltr" value="${esc(F.meter_reading||'')}"></label></div>
+    <label class="f">رقم الحساب<input class="in" data-k="account_no" inputmode="numeric" dir="ltr" value="${esc(F.account_no||'')}"></label>
+    <div class="hint req" style="margin-bottom:6px">نتيجة الكشف</div>${seg('result',[R_OK,R_BAD,R_REM],F.result)}
+    <div class="hint" style="margin-bottom:6px">التسريب</div>${seg('leak',['يوجد تسريب','لا يوجد'],F.leak===true?'يوجد تسريب':F.leak===false?'لا يوجد':'')}
+    <div class="hint" style="margin-bottom:6px">المحبس</div>${seg('valve',['مفتوح','مقفول','تالف','لا يوجد'],F.valve)}
+    <div class="hint" style="margin-bottom:6px">حالة العداد</div>${seg('meter_condition',['سليم','تالف','متوقف','لا يوجد عداد'],F.meter_condition)}
+    <div class="grid2"><label class="f">نوع العقار<select class="in" data-k="prop_type"><option value="">—</option>${['سكني','تجاري','حكومي','مسجد','استراحة','زراعي','صناعي','أرض فضاء'].map(o=>`<option ${o===F.prop_type?'selected':''}>${o}</option>`).join('')}</select></label>
+      <label class="f">حالة العقار<select class="in" data-k="prop_state"><option value="">—</option>${['مأهول','غير مأهول','مهجور','مغلق','تحت الإنشاء'].map(o=>`<option ${o===F.prop_state?'selected':''}>${o}</option>`).join('')}</select></label></div></div>
+  ${isV? `<div class="card viol"><h3 style="color:var(--red)">أركان المخالفة</h3>
+    <label class="f"><span class="req">نوع المخالفة</span><select class="in" data-v2="type"><option value="">اختر</option>${VIOL_TYPES.map(o=>`<option ${o===F.viol.type?'selected':''}>${esc(o)}</option>`).join('')}</select></label>
+    ${F.viol.type==='أخرى'?`<label class="f"><span class="req">حدد المخالفة</span><input class="in" data-v2="type_other" value="${esc(F.viol.type_other||'')}"></label>`:''}
+    <label class="f"><span class="req">وصف المخالفة كما شوهدت في الموقع</span><textarea class="in" data-v2="desc">${esc(F.viol.desc||'')}</textarea></label>
+    <div class="hint req" style="margin-bottom:6px">المخالف</div>${seg('known',['معلوم','غير معلوم'],F.viol.known)}
+    ${F.viol.known==='معلوم'? `<label class="f"><span class="req">اسم المخالف</span><input class="in" data-v2="name" value="${esc(F.viol.name||'')}"></label>
+      <div class="grid2"><label class="f">رقم الهوية / السجل<input class="in" data-v2="nid" inputmode="numeric" dir="ltr" value="${esc(F.viol.nid||'')}"></label><label class="f">الجوال<input class="in" data-v2="phone" inputmode="tel" dir="ltr" value="${esc(F.viol.phone||'')}"></label></div>
+      <label class="f">صفة المخالف<select class="in" data-v2="capacity"><option value="">—</option>${['مالك','مستأجر','مقاول/عامل','أخرى'].map(o=>`<option ${o===F.viol.capacity?'selected':''}>${o}</option>`).join('')}</select></label>` : ''}
+    <label class="f">الإجراء المتخذ في الموقع<select class="in" data-v2="action"><option value="">—</option>${['إزالة التعدي','فصل الخدمة','إنذار المخالف','تحرير محضر ضبط','رفع للمعالجة'].map(o=>`<option ${o===F.viol.action?'selected':''}>${o}</option>`).join('')}</select></label>
+    <div class="hint">الصور إلزامية للمخالفة: صورتين على الأقل (المخالفة + الموقع العام).</div></div>` : ''}
+  <div class="card"><h3 class="req" style="display:inline">الصور</h3> <span class="hint">من الكاميرا مباشرة، وينختم عليها التاريخ والإحداثيات</span>
+    <div style="margin-top:8px"><label class="btn pri" style="width:100%">📷 التقاط صورة<input type="file" accept="image/*" capture="environment" id="cam" hidden></label></div>
+    <div class="photos" id="ph"></div>
+    <label class="f" style="margin-top:12px">ملاحظات<textarea class="in" data-k="notes">${esc(F.notes||'')}</textarea></label></div>
+  <div id="ferr"></div>
+  <div class="foot"><button class="btn pri big" id="save">حفظ وإرسال</button></div>`;
+  paintGps(); paintPhotos();
+  $('#back').onclick=()=>{ if((S.photos.length || F.hesr_no || F.meter_no) && !confirm('تجاهل الرصدة؟')) return; viewHome(); };
+  $$('[data-k]').forEach(el=>el.oninput=el.onchange=()=>{ F[el.dataset.k]=el.value; if(el.dataset.k==='governorate'){ F.district=''; renderForm(); } });
+  $$('[data-v2]').forEach(el=>el.oninput=el.onchange=()=>{ F.viol[el.dataset.v2]=el.value; if(el.dataset.v2==='type') renderForm(); });
+  $$('[data-seg] button').forEach(b=>b.onclick=()=>{ const k=b.parentNode.dataset.seg, v=b.dataset.v;
+    if(k==='rec_kind'){ F.rec_kind=v; if(v==='مخالفة' && !F.result) F.result=R_BAD; renderForm(); return; }
+    if(k==='known'){ F.viol.known=v; renderForm(); return; }
+    if(k==='leak') F.leak= v==='يوجد تسريب'; else F[k]=v; b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); });
+  $('#cam').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; toast('جاري تجهيز الصورة…',1500);
+    try{ const blob=await stampPhoto(f); S.photos.push({id:uid(), blob, url:URL.createObjectURL(blob), at:new Date().toISOString(), gps:S.gps&&!S.gps.err? {...S.gps} : null}); paintPhotos(); }catch(err){ toast('تعذرت معالجة الصورة'); } };
+  $('#save').onclick=saveRec; }
+function paintPhotos(){ const el=$('#ph'); if(!el) return; el.innerHTML=S.photos.map((p,i)=>`<div><img src="${p.url}" alt=""><button type="button" data-rm="${i}">×</button></div>`).join(''); el.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ S.photos.splice(+b.dataset.rm,1); paintPhotos(); }); }
+function validate(F){ const e=[]; const g=S.gps;
+  if(!g || g.err) e.push('ما تحدد الموقع. انتظر الـGPS أو تأكد إنه مفعّل'); else if(g.acc>100) e.push(`دقة الموقع ضعيفة (±${Math.round(g.acc)} م). اطلع لمكان مكشوف وانتظر شوي`);
+  if(!F.district) e.push('اختر الحي'); if(!F.result) e.push('اختر نتيجة الكشف');
+  if(!digits(F.hesr_no) && !digits(F.meter_no) && !digits(F.account_no) && F.rec_kind==='معاينة') e.push('أدخل رقم الحصر أو العداد أو الحساب');
+  if(!S.photos.length) e.push('التقط صورة واحدة على الأقل');
+  if(F.rec_kind==='مخالفة'){ const v=F.viol; if(!v.type) e.push('اختر نوع المخالفة'); if(v.type==='أخرى' && !(v.type_other||'').trim()) e.push('حدد نوع المخالفة'); if(!(v.desc||'').trim()) e.push('اكتب وصف المخالفة');
+    if(v.known==='معلوم' && !(v.name||'').trim()) e.push('اكتب اسم المخالف'); if(S.photos.length<2) e.push('المخالفة تحتاج صورتين على الأقل'); }
+  return e; }
+async function saveRec(){ const F=S.form; const errs=validate(F);
+  if(errs.length){ $('#ferr').innerHTML=`<div class="card" style="background:#fdecea">${errs.map(x=>`<div class="err">• ${esc(x)}</div>`).join('')}</div>`; $('#ferr').scrollIntoView({behavior:'smooth'}); return; }
+  const b=$('#save'); b.disabled=true; b.textContent='جاري الحفظ…';
+  const g=S.gps; const v=F.viol; const vtype=v.type==='أخرى'? v.type_other : v.type;
+  const property=[F.prop_type,F.prop_state].filter(Boolean).join(' · ');
+  const vtxt = F.rec_kind==='مخالفة'? [`مخالفة: ${vtype}`, `الوصف: ${v.desc}`, `المخالف: ${v.known}${v.known==='معلوم'?` — ${v.name}${v.capacity?' ('+v.capacity+')':''}${v.phone?' · '+v.phone:''}`:''}`, v.action?`الإجراء: ${v.action}`:''].filter(Boolean).join(' · ') : '';
+  const rec={ id:F.id, owner:S.user.id, owner_name:S.member.full_name||S.user.email, role:S.member.role, status:'pending', created_at:new Date().toISOString(), visit_date:today(),
+    rec_kind:F.rec_kind, governorate:F.governorate, district:F.district, hesr_no:digits(F.hesr_no), meter_no:digits(F.meter_no), account_no:digits(F.account_no), meter_reading:digits(F.meter_reading),
+    lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
+    notes:[vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '),
+    viol: F.rec_kind==='مخالفة'? {...v, type:vtype} : null, photos:S.photos.map(p=>p.id) };
+  try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
+  catch(e){ b.disabled=false; b.textContent='حفظ وإرسال'; return toast('تعذر الحفظ في الجوال: '+e.message,5000); }
+  lsSet('fs_last',{governorate:F.governorate, district:F.district}); stopGps();
+  toast(navigator.onLine?'انحفظت، وجاري إرسالها…':'انحفظت في الجوال، وبتنرسل أول ما يرجع النت',3500);
+  viewHome(); syncAll(); }
+
+/* ===== الإرسال للمنصة ===== */
+async function sendOne(r){
+  const row={ id:r.id, visit_date:r.visit_date, governorate:r.governorate, district:r.district, contractor: r.role==='contractor'? r.owner_name : null,
+    hesr_no:r.hesr_no||null, meter_no:r.meter_no||null, account_no:r.account_no||null, meter_reading:r.meter_reading||null, lat:r.lat, lng:r.lng, coords_ok:true,
+    location_url:`https://maps.google.com/?q=${r.lat},${r.lng}`, valve:r.valve||null, meter_condition:r.meter_condition||null, property:r.property||null, result:r.result, leak:r.leak,
+    notes:r.notes||null, raw_text:`رصد ميداني من التطبيق · ${r.owner_name} (${ROLE_NAMES[r.role]||r.role}) · دقة الموقع ±${r.gps_acc} م`, created_by:r.owner_name, created_at:r.created_at,
+    source:'field', rec_kind:r.rec_kind, viol:r.viol, gps_acc:r.gps_acc, owner:r.owner };
+  if(!r.visit_ok){
+    let q=await sb.from('survey_visits').insert(row);
+    if(q.error && q.error.code==='23505' && !/pkey/.test(q.error.message||'')){ /* رقم الحصر/العداد مسجل في معاينة سابقة: نحفظ الرصدة ونكتب الرقم في الملاحظات */
+      const r2={...row, notes:[row.notes, row.hesr_no?'رقم الحصر: '+row.hesr_no:'', row.meter_no?'رقم العداد: '+row.meter_no:'', '(سبق تسجيله في معاينة سابقة)'].filter(Boolean).join(' · '), hesr_no:null, meter_no:null};
+      q=await sb.from('survey_visits').insert(r2); }
+    if(q.error && !(q.error.code==='23505' && /pkey/.test(q.error.message||''))) throw q.error;
+    r.visit_ok=true; await IDB.put('recs',r); }
+  r.sentPhotos=r.sentPhotos||[];
+  for(const pid of r.photos){ if(r.sentPhotos.includes(pid)) continue; const p=await IDB.get('photos',pid); if(!p) continue;
+    const path=`${r.id}/${pid}.jpg`, tpath=`${r.id}/${pid}_t.jpg`;
+    const up=await sb.storage.from(CONFIG.BUCKET).upload(path, p.blob, {contentType:'image/jpeg', upsert:false});
+    if(up.error && !/exists|Duplicate/i.test(up.error.message||'')) throw up.error;
+    const t=await makeTile(p.blob); if(t) await sb.storage.from(CONFIG.BUCKET).upload(tpath, t, {contentType:'image/jpeg', upsert:true}).catch(()=>{});
+    const ph=t? await pHash(t) : null;
+    const mrow={id:pid, visit_id:r.id, type:'image', name:`field_${pid.slice(0,8)}.jpg`, path, created_at:p.at}; if(ph) mrow.phash=ph;
+    let mq=await sb.from('survey_media').insert(mrow); if(mq.error && /phash/.test(mq.error.message||'')){ delete mrow.phash; mq=await sb.from('survey_media').insert(mrow); }
+    if(mq.error && !(mq.error.code==='23505')) throw mq.error;
+    r.sentPhotos.push(pid); await IDB.put('recs',r); }
+  r.status='sent'; r.err=null; r.sent_at=new Date().toISOString(); await IDB.put('recs',r);
+  for(const pid of r.photos) await IDB.del('photos',pid).catch(()=>{});  /* تفريغ مساحة الجوال بعد الإرسال */
+}
+async function syncAll(manual){
+  if(S.syncing || !navigator.onLine || !sb || !S.user) return; S.syncing=true; let ok=0, bad=0;
+  try{ const list=(await IDB.all('recs')).filter(r=>r.owner===S.user.id && r.status!=='sent').sort((a,b)=>a.created_at.localeCompare(b.created_at));
+    for(const r of list){ try{ await sendOne(r); ok++; }catch(e){ bad++; r.err= /JWT|auth/i.test(e.message||'')? 'انتهت الجلسة، سجل دخول من جديد' : /permission|policy|row-level/i.test(e.message||'')? 'الحساب ما عنده صلاحية الإرسال' : 'تعذر الإرسال، بيعيد المحاولة'; await IDB.put('recs',r); } } }
+  finally{ S.syncing=false; }
+  if(ok||bad||manual){ if(ok) toast(`انرسلت ${ok} رصدة للمنصة ✓`); else if(bad) toast('تعذر إرسال بعض الرصدات، بيعيد المحاولة تلقائياً',4000); if(!$('#save')) viewHome(); }
+}
+setInterval(()=>syncAll(), 45000);
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+boot();
+</script>
+</body>
+</html>

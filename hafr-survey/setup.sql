@@ -252,3 +252,43 @@ drop policy if exists cp_sel on survey_comprehensive; create policy cp_sel on su
 drop policy if exists rq_sel on survey_requests; create policy rq_sel on survey_requests for select using ((select survey_role()) is not null);
 drop policy if exists ri_sel on survey_request_items; create policy ri_sel on survey_request_items for select using ((select survey_role()) is not null);
 analyze survey_media; analyze survey_visits;
+
+-- ===== تطبيق الرصد الميداني (مراقبو الشركة والمقاول) =====
+-- 1) أدوار جديدة: مراقب ميداني (الشركة) ومراقب المقاول
+alter table survey_members drop constraint if exists survey_members_role_check;
+alter table survey_members add constraint survey_members_role_check check (role in ('admin','editor','viewer','inspector','contractor'));
+create or replace function survey_on_signup() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into survey_members(id, email, full_name, role, approved)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', new.email),
+          case when new.raw_user_meta_data->>'requested_role' in ('editor','viewer','inspector','contractor') then new.raw_user_meta_data->>'requested_role' else 'viewer' end,
+          false)
+  on conflict (id) do nothing;
+  return new;
+end $$;
+-- 2) حقول الرصد الميداني في المعاينات
+alter table survey_visits add column if not exists source text;
+alter table survey_visits add column if not exists rec_kind text;
+alter table survey_visits add column if not exists viol jsonb;
+alter table survey_visits add column if not exists gps_acc real;
+alter table survey_visits add column if not exists owner uuid;
+create index if not exists survey_visits_owner_idx on survey_visits(owner);
+-- 3) الصلاحيات: المراقب يضيف رصداته ويشوف رصداته فقط؛ إدارة المنصة تشوف الكل
+drop policy if exists v_sel on survey_visits;
+create policy v_sel on survey_visits for select using ((select survey_role()) in ('admin','editor','viewer') or owner = (select auth.uid()));
+drop policy if exists v_ins on survey_visits;
+create policy v_ins on survey_visits for insert with check ((select survey_role()) in ('admin','editor') or ((select survey_role()) in ('inspector','contractor') and owner = (select auth.uid()) and source = 'field'));
+drop policy if exists md_sel on survey_media;
+create policy md_sel on survey_media for select using ((select survey_role()) in ('admin','editor','viewer') or exists (select 1 from survey_visits v where v.id = visit_id and v.owner = (select auth.uid())));
+drop policy if exists md_ins on survey_media;
+create policy md_ins on survey_media for insert with check ((select survey_role()) in ('admin','editor') or ((select survey_role()) in ('inspector','contractor') and exists (select 1 from survey_visits v where v.id = visit_id and v.owner = (select auth.uid()))));
+drop policy if exists sm_sel on storage.objects;
+create policy sm_sel on storage.objects for select using (bucket_id = 'survey-media' and ((select survey_role()) in ('admin','editor','viewer') or exists (select 1 from survey_visits v where v.id::text = (storage.foldername(name))[1] and v.owner = (select auth.uid()))));
+drop policy if exists sm_ins on storage.objects;
+create policy sm_ins on storage.objects for insert with check (bucket_id = 'survey-media' and ((select survey_role()) in ('admin','editor') or ((select survey_role()) in ('inspector','contractor') and exists (select 1 from survey_visits v where v.id::text = (storage.foldername(name))[1] and v.owner = (select auth.uid())))));
+-- 4) بيانات الإدارة (التقرير الشامل، الطلبات، التقارير اليومية) لا تظهر لمراقبي الميدان
+drop policy if exists cp_sel on survey_comprehensive; create policy cp_sel on survey_comprehensive for select using ((select survey_role()) in ('admin','editor','viewer'));
+drop policy if exists rq_sel on survey_requests; create policy rq_sel on survey_requests for select using ((select survey_role()) in ('admin','editor','viewer'));
+drop policy if exists ri_sel on survey_request_items; create policy ri_sel on survey_request_items for select using ((select survey_role()) in ('admin','editor','viewer'));
+drop policy if exists d_sel on survey_daily; create policy d_sel on survey_daily for select using ((select survey_role()) in ('admin','editor','viewer'));
+drop policy if exists st_sel on survey_statements; create policy st_sel on survey_statements for select using ((select survey_role()) in ('admin','editor','viewer'));

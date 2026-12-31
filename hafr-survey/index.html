@@ -2181,9 +2181,9 @@ const APP_VER='2026.12.31-5';
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 /* اسم ملف قصير: عدة أحياء تُكتب بعددها، والاسم لا يتجاوز حد الآيفون (الأسماء الطويلة تفشل المشاركة والحفظ) */
 const distTag = d => !d? '' : String(d).includes('، ')? `${String(d).split('، ').length}_أحياء` : d;
-function safeName(name){ name=String(name).replace(/[\\\/:*?"<>|]+/g,'_').replace(/([^_]+،_?){2,}[^_]+/g, m=>`${m.split('،').length}_أحياء`);
+function shortFileName(name){ name=String(name).replace(/[\\\/:*?"<>|]+/g,'_').replace(/([^_]+،_?){2,}[^_]+/g, m=>`${m.split('،').length}_أحياء`);
   const m=name.match(/^(.*?)(\.[a-z0-9]{2,5})$/i), base=m?m[1]:name, ext=m?m[2]:''; return (base.length>90? base.slice(0,90) : base)+ext; }
-function saveBlob(blob, name){ name=safeName(name);
+function saveBlob(blob, name){ name=shortFileName(name);
   const go=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.rel='noopener'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000); };
   const ua=navigator.userActivation; const needTap = IS_IOS || (ua && !ua.isActive);
   if(!needTap){ go(); return Promise.resolve(); }

@@ -192,7 +192,7 @@ async function viewRec(id){
   const r=await IDB.get('recs',id); if(!r) return viewHome();
   const imgs=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) imgs.push({u:URL.createObjectURL(p.blob), v:p.kind==='video'}); }
   const V=r.viol||{}; const rows=[['النوع',r.rec_kind],['المحافظة / الحي',`${r.governorate} · ${r.district}`],['رقم الحصر',r.hesr_no],['رقم العداد',r.meter_no],['رقم الحساب',r.account_no],['قراءة العداد',r.meter_reading],['النتيجة',r.result],['التسريب',r.leak===true?'يوجد':r.leak===false?'لا يوجد':''],['المحبس',r.valve],['حالة العداد',r.meter_condition],['العقار',r.property],
-    ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} (±${r.gps_acc} م)`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
+    ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} ${r.loc_src==='paste'?'(ملصق)':r.loc_src==='map'?'(من الخريطة)':r.gps_acc!=null?'(±'+r.gps_acc+' م)':''}`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل الرصدة</h2></div>
     <div class="card"><span class="pill ${r.status==='sent'?'p-ok':'p-wait'}">${r.status==='sent'?'✓ أُرسلت للمنصة':'⏳ محفوظة في الجوال'}</span>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin-top:10px;font-size:14px">${rows.map(([l,x])=>`<span class="hint">${l}</span><b style="word-break:break-word">${esc(x)}</b>`).join('')}</div>
@@ -240,12 +240,66 @@ async function stampPhoto(file, label){
 function viewForm(){
   const last=lsGet('fs_last',{});
   S.form={ id:uid(), rec_kind:'معاينة', governorate:last.governorate||'حفر الباطن', district:last.district||'', result:'', leak:null, valve:'', meter_condition:'', prop_type:'', prop_state:'', viol:{known:'غير معلوم'} };
+  S.form.loc_mode='📡 تلقائي'; S.form.loc_src='gps';
   S.photos=[]; startGps(); renderForm(); }
+/* ===== الموقع: لصق إحداثية أو رابط قوقل ماب، أو اختيار من الخريطة ===== */
+const inKSA=(a,b)=>a>=16&&a<=33&&b>=34&&b<=56;
+function parseLoc(t){ if(!t) return null;
+  t=String(t).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/،/g,',');
+  try{ t=decodeURIComponent(t); }catch(e){}
+  const pats=[/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|ll|query|center|destination|daddr|saddr)=(?:loc:)?(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/i,
+    /lat\w*[^\d-]{0,5}(-?\d+\.\d+)[^\d-]+(?:lng|lon|long)\w*[^\d-]{0,5}(-?\d+\.\d+)/i, /(-?\d{1,3}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/];
+  let a,b;
+  const dms=t.match(/(\d+)\s*°\s*(\d+)\s*['′]\s*([\d.]+)\s*["″]?\s*([NS])[\s,]*(\d+)\s*°\s*(\d+)\s*['′]\s*([\d.]+)\s*["″]?\s*([EW])/i);
+  if(dms){ a=(+dms[1]+dms[2]/60+dms[3]/3600)*(/s/i.test(dms[4])?-1:1); b=(+dms[5]+dms[6]/60+dms[7]/3600)*(/w/i.test(dms[8])?-1:1); }
+  else for(const re of pats){ const m=t.match(re); if(m){ a=+m[1]; b=+m[2]; break; } }
+  if(a==null){ if(/goo\.gl|maps\.app/i.test(t)) return {short:true}; return null; }
+  if(!inKSA(a,b) && inKSA(b,a)) [a,b]=[b,a];
+  if(!inKSA(a,b)) return {out:true, lat:null};
+  return {lat:+a.toFixed(7), lng:+b.toFixed(7)}; }
+function paintLoc(r){ const el=$('#locOut'); if(!el) return; const F=S.form;
+  if(F.mlat){ el.className='gps ok'; el.innerHTML=`📍 <span dir="ltr">${F.mlat.toFixed(6)}, ${F.mlng.toFixed(6)}</span> <a style="margin-inline-start:auto" href="https://www.google.com/maps?q=${F.mlat},${F.mlng}" target="_blank" rel="noopener">عرض</a>`; return; }
+  if(!r){ el.className=''; el.innerHTML=''; return; }
+  el.className='gps bad'; el.innerHTML= r.short? '⚠️ الرابط المختصر ما يحتوي الإحداثية. افتحه في قوقل ماب، واضغط مطولاً على المكان وانسخ الإحداثية اللي تطلع' : r.out? '⚠️ الإحداثية خارج المملكة، تأكد منها' : '⚠️ ما لقيت إحداثية في النص'; }
+function loadLeaflet(){ if(window.L) return Promise.resolve();
+  return new Promise((res,rej)=>{ const c=document.createElement('link'); c.rel='stylesheet'; c.href='../lib/leaflet/leaflet.css'; document.head.appendChild(c);
+    const sc=document.createElement('script'); sc.src='../lib/leaflet/leaflet.js'; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); }); }
+async function openMapPicker(){ const F=S.form;
+  if(!navigator.onLine) return toast('الخريطة تحتاج إنترنت. استخدم «تلقائي» أو «لصق»',4000);
+  try{ await loadLeaflet(); }catch(e){ return toast('تعذر تحميل الخريطة، جرّب مرة ثانية',4000); }
+  const ov=document.createElement('div'); ov.id='mapOv'; ov.style.cssText='position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column';
+  ov.innerHTML=`<div style="padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;display:flex;gap:8px;align-items:center;background:var(--navy);color:#fff"><b style="flex:1">اضغط على مكان الموقع في الخريطة</b><button class="btn" id="mpClose" style="padding:8px 12px">إلغاء</button></div>
+    <div id="mpMap" style="flex:1"></div>
+    <div style="padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);display:grid;gap:8px;border-top:1px solid var(--line)"><div id="mpXY" class="hint" dir="ltr" style="text-align:center">—</div>
+      <div class="grid2"><button class="btn" id="mpMe">📍 موقعي الحالي</button><button class="btn pri" id="mpOk" disabled>✓ اعتماد الموقع</button></div></div>`;
+  document.body.appendChild(ov);
+  const g=S.gps&&!S.gps.err? S.gps : null; const last=lsGet('fs_map_c',null);
+  const c0= F.mlat? [F.mlat,F.mlng] : g? [g.lat,g.lng] : last || (F.governorate==='القيصومة'? [28.3105,46.1290] : [28.4328,45.9708]);
+  const map=L.map('mpMap',{zoomControl:true}).setView(c0, F.mlat||g?18:14);
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri'}).addTo(map);
+  const lbl=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19}).addTo(map);
+  const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,attribution:'© OpenStreetMap'});
+  L.control.layers({'قمر صناعي':sat,'شوارع':osm},{'أسماء':lbl},{position:'topleft'}).addTo(map);
+  let mk=null, pick=null;
+  const setPt=ll=>{ pick={lat:+ll.lat.toFixed(7), lng:+ll.lng.toFixed(7)}; if(mk) mk.setLatLng(ll); else mk=L.marker(ll,{draggable:true}).addTo(map).on('dragend',e=>setPt(e.target.getLatLng())); $('#mpXY').textContent=`${pick.lat.toFixed(6)}, ${pick.lng.toFixed(6)}`; $('#mpOk').disabled=false; };
+  if(F.mlat) setPt({lat:F.mlat,lng:F.mlng});
+  map.on('click',e=>setPt(e.latlng));
+  $('#mpMe').onclick=()=>{ const g=S.gps&&!S.gps.err? S.gps : null; if(!g) return toast('الموقع الحالي ما تحدد بعد'); map.setView([g.lat,g.lng],18); setPt({lat:g.lat,lng:g.lng}); };
+  const close=()=>{ map.remove(); ov.remove(); };
+  $('#mpClose').onclick=close;
+  $('#mpOk').onclick=()=>{ if(!pick) return; if(!inKSA(pick.lat,pick.lng)) return toast('الموقع خارج المملكة'); F.mlat=pick.lat; F.mlng=pick.lng; F.loc_src='map'; lsSet('fs_map_c',[pick.lat,pick.lng]); close(); renderForm(); };
+  setTimeout(()=>map.invalidateSize(),200); }
 function seg(name, opts, cur, cls=''){ return `<div class="seg ${cls}" data-seg="${name}">${opts.map(o=>`<button type="button" data-v="${esc(o)}" class="${cur===o?'on':''}">${esc(o)}</button>`).join('')}</div>`; }
 function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">رصدة جديدة</h2></div>
   <div class="card"><div class="hint req" style="margin-bottom:6px">نوع الرصدة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
-    <div class="hint req" style="margin-bottom:6px">الموقع (تلقائي)</div><div class="gps" id="gps"></div>
+    <div class="hint req" style="margin-bottom:6px">الموقع</div>${seg('loc_mode',['📡 تلقائي','📋 لصق','🗺️ الخريطة'],F.loc_mode)}
+    ${F.loc_mode==='📡 تلقائي'? `<div class="gps" id="gps"></div>` : F.loc_mode==='📋 لصق'? `
+      <div style="display:flex;gap:6px"><input class="in" id="locIn" dir="ltr" placeholder="رابط قوقل ماب أو 28.4321, 45.9701" value="${esc(F.loc_raw||'')}"><button type="button" class="btn" id="locPaste" style="white-space:nowrap">📋 لصق</button></div>
+      <div id="locOut" style="margin-top:8px"></div>
+      <div class="hint" style="margin-top:6px">في قوقل ماب: اضغط مطولاً على المكان ← تطلع الإحداثية فوق ← انسخها والصقها هنا. <a href="https://www.google.com/maps/@${S.gps&&!S.gps.err?S.gps.lat+','+S.gps.lng:'28.4328,45.9708'},17z" target="_blank" rel="noopener">فتح قوقل ماب</a></div>` : `
+      <button type="button" class="btn big" id="mapOpen">🗺️ ${F.mlat?'تعديل الموقع على الخريطة':'اختيار الموقع من الخريطة'}</button>
+      <div id="locOut" style="margin-top:8px"></div>`}
     <div class="grid2" style="margin-top:10px"><label class="f"><span class="req">المحافظة</span><select class="in" data-k="governorate">${CONFIG.GOVS.map(g=>`<option ${g===F.governorate?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
       <label class="f"><span class="req">الحي</span><select class="in" data-k="district"><option value="">اختر الحي</option>${(CONFIG.DISTRICTS[F.governorate]||[]).map(d=>`<option ${d===F.district?'selected':''}>${esc(d)}</option>`).join('')}</select></label></div></div>
   <div class="card"><h3>بيانات الموقع</h3>
@@ -277,11 +331,15 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     <label class="f" style="margin-top:12px">ملاحظات<textarea class="in" data-k="notes">${esc(F.notes||'')}</textarea></label></div>
   <div id="ferr"></div>
   <div class="foot"><button class="btn pri big" id="save">حفظ وإرسال</button></div>`;
-  paintGps(); paintPhotos();
+  paintGps(); paintPhotos(); paintLoc();
+  if($('#locIn')){ const apply=()=>{ F.loc_raw=$('#locIn').value; const r=parseLoc(F.loc_raw); if(r&&r.lat){ F.mlat=r.lat; F.mlng=r.lng; F.loc_src='paste'; } else { F.mlat=F.mlng=null; } paintLoc(r); };
+    $('#locIn').oninput=apply; $('#locPaste').onclick=async()=>{ try{ $('#locIn').value=await navigator.clipboard.readText(); apply(); }catch(e){ toast('اضغط مطولاً داخل الخانة واختر «لصق»',3500); } }; if(F.loc_raw) apply(); }
+  if($('#mapOpen')) $('#mapOpen').onclick=openMapPicker;
   $('#back').onclick=()=>{ if((S.photos.length || F.hesr_no || F.meter_no) && !confirm('تجاهل الرصدة؟')) return; viewHome(); };
   $$('[data-k]').forEach(el=>el.oninput=el.onchange=()=>{ F[el.dataset.k]=el.value; if(el.dataset.k==='governorate'){ F.district=''; renderForm(); } });
   $$('[data-v2]').forEach(el=>el.oninput=el.onchange=()=>{ F.viol[el.dataset.v2]=el.value; if(el.dataset.v2==='type') renderForm(); });
   $$('[data-seg] button').forEach(b=>b.onclick=()=>{ const k=b.parentNode.dataset.seg, v=b.dataset.v;
+    if(k==='loc_mode'){ F.loc_mode=v; if(v==='📡 تلقائي'){ F.mlat=F.mlng=null; F.loc_src='gps'; } else if(v==='🗺️ الخريطة' && F.loc_src!=='map'){ F.mlat=F.mlng=null; } renderForm(); return; }
     if(k==='rec_kind'){ F.rec_kind=v; if(v==='مخالفة' && !F.result) F.result=R_BAD; renderForm(); return; }
     if(k==='known'){ F.viol.known=v; renderForm(); return; }
     if(k==='leak') F.leak= v==='يوجد تسريب'; else F[k]=v; b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); });
@@ -311,7 +369,8 @@ async function pasteFromClipboard(){
 document.addEventListener('paste',e=>{ if(!$('#ph')) return; const fs=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/')); if(fs.length){ e.preventDefault(); addMedia(fs,'paste'); } });
 function paintPhotos(){ const el=$('#ph'); if(!el) return; el.innerHTML=S.photos.map((p,i)=>`<div>${p.kind==='video'?`<video src="${p.url}" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;bottom:4px;inset-inline-end:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px">🎥 فيديو</span>`:`<img src="${p.url}" alt="">`}<button type="button" data-rm="${i}">×</button></div>`).join(''); el.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ S.photos.splice(+b.dataset.rm,1); paintPhotos(); }); }
 function validate(F){ const e=[]; const g=S.gps;
-  if(!g || g.err) e.push('ما تحدد الموقع. انتظر الـGPS أو تأكد إنه مفعّل'); else if(g.acc>100) e.push(`دقة الموقع ضعيفة (±${Math.round(g.acc)} م). اطلع لمكان مكشوف وانتظر شوي`);
+  if(F.loc_mode!=='📡 تلقائي'){ if(!F.mlat) e.push(F.loc_mode==='📋 لصق'?'الصق إحداثية صحيحة أو رابط قوقل ماب':'اختر الموقع من الخريطة'); }
+  else if(!g || g.err) e.push('ما تحدد الموقع. انتظر الـGPS، أو اختر «لصق» أو «الخريطة»'); else if(g.acc>100) e.push(`دقة الموقع ضعيفة (±${Math.round(g.acc)} م). اطلع لمكان مكشوف، أو حدد الموقع من «الخريطة»`);
   if(!F.district) e.push('اختر الحي'); if(!F.result) e.push('اختر نتيجة الكشف');
   if(!digits(F.hesr_no) && !digits(F.meter_no) && !digits(F.account_no) && F.rec_kind==='معاينة') e.push('أدخل رقم الحصر أو العداد أو الحساب');
   if(!S.photos.length) e.push('أضف صورة أو فيديو واحد على الأقل');
@@ -326,7 +385,7 @@ async function saveRec(){ const F=S.form; const errs=validate(F);
   const vtxt = F.rec_kind==='مخالفة'? [`مخالفة: ${vtype}`, `الوصف: ${v.desc}`, `المخالف: ${v.known}${v.known==='معلوم'?` — ${v.name}${v.capacity?' ('+v.capacity+')':''}${v.phone?' · '+v.phone:''}`:''}`, v.action?`الإجراء: ${v.action}`:''].filter(Boolean).join(' · ') : '';
   const rec={ id:F.id, owner:S.user.id, owner_name:S.member.full_name||S.user.email, role:S.member.role, status:'pending', created_at:new Date().toISOString(), visit_date:today(),
     rec_kind:F.rec_kind, governorate:F.governorate, district:F.district, hesr_no:digits(F.hesr_no), meter_no:digits(F.meter_no), account_no:digits(F.account_no), meter_reading:digits(F.meter_reading),
-    lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
+    ...(F.loc_mode!=='📡 تلقائي'? {lat:F.mlat, lng:F.mlng, gps_acc:null, loc_src:F.loc_src} : {lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), loc_src:'gps'}), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
     notes:[vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '),
     viol: F.rec_kind==='مخالفة'? {...v, type:vtype} : null, photos:S.photos.map(p=>p.id), paths:Object.fromEntries(S.photos.map(p=>[p.id,`${F.id}/${p.id}.${p.ext||'jpg'}`])) };
   try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, kind:p.kind||'image', ext:p.ext||'jpg', mime:p.mime||'image/jpeg', src:p.src, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
@@ -340,7 +399,7 @@ async function sendOne(r){
   const row={ id:r.id, visit_date:r.visit_date, governorate:r.governorate, district:r.district, contractor: r.role==='contractor'? r.owner_name : null,
     hesr_no:r.hesr_no||null, meter_no:r.meter_no||null, account_no:r.account_no||null, meter_reading:r.meter_reading||null, lat:r.lat, lng:r.lng, coords_ok:true,
     location_url:`https://maps.google.com/?q=${r.lat},${r.lng}`, valve:r.valve||null, meter_condition:r.meter_condition||null, property:r.property||null, result:r.result, leak:r.leak,
-    notes:r.notes||null, raw_text:`رصد ميداني من التطبيق · ${r.owner_name} (${ROLE_NAMES[r.role]||r.role}) · دقة الموقع ±${r.gps_acc} م`, created_by:r.owner_name, created_at:r.created_at,
+    notes:r.notes||null, raw_text:`رصد ميداني من التطبيق · ${r.owner_name} (${ROLE_NAMES[r.role]||r.role}) · ${r.loc_src==='paste'?'الموقع: إحداثية ملصقة يدوياً':r.loc_src==='map'?'الموقع: محدد من الخريطة':'دقة الموقع ±'+r.gps_acc+' م'}`, created_by:r.owner_name, created_at:r.created_at,
     source:'field', rec_kind:r.rec_kind, viol:r.viol, gps_acc:r.gps_acc, owner:r.owner };
   if(!r.visit_ok){
     let q=await sb.from('survey_visits').insert(row);
@@ -372,7 +431,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2026.12.31-f5';
+const APP_VER='2026.12.31-f6';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

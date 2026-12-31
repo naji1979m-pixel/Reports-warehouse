@@ -465,6 +465,7 @@ html[dir=ltr] #map .leaflet-popup-content,html[dir=ltr] .leaflet-tooltip.pt-lbl{
       </div>
     </div>
     <div id="repWeekly"></div>
+    <div class="card section-gap rep-sec" id="repField"></div>
     <div class="card section-gap rep-sec"><h3>تقرير المبادرة</h3><p class="rep-when">تقرير تفصيلي بالمعاينات والصور والإنجاز حسب الحي — للمتابعة والأرشفة.</p>
       <div class="row-btns">
         <button class="btn pri" id="pdfBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>تقرير المبادرة PDF</button>
@@ -1237,7 +1238,7 @@ function render(){
   if(S.tab==='dash') renderDash();
   if(S.tab==='req') renderReq();
   if(S.tab==='list') renderList();
-  if(S.tab==='reports'){ renderReportPreview(); updatePeriodUI(); weeklyMount(); renderCompBox(); renderZipBox(); renderMustBox(); }
+  if(S.tab==='reports'){ renderFieldBox(); renderReportPreview(); updatePeriodUI(); weeklyMount(); renderCompBox(); renderZipBox(); renderMustBox(); }
   if(S.tab==='comp'){ renderComp(); }
   if(S.tab==='settings'){ $('#v-settings').classList.toggle('limited', !can.admin()); if(can.admin()) renderSettings(); renderDupBox(); }
 }
@@ -2096,6 +2097,36 @@ function rDistUI(){ const sel=$('#rDist'), box=$('#rDistBox'), btn=$('#rDistBtn'
   const c=box.querySelector('[data-rclose]'); if(c) c.onclick=()=>box.hidden=true; }
 function scopeText(g,d){ const rs=($('#rRes')||{}).value; const n=d? String(d).split('، ').length : 0; return `القطاع الشرقي · ${g||'جميع محافظات الوحدة الشمالية'}${d?(n>1?' · أحياء ':' · حي ')+d:''}${rs?' · '+RES_LBL[rs]:''}`; }
 function periodText(f,t){ if(LANG==='en') return f||t ? `${f?fmtD(f):'Start'} – ${t?fmtD(t):'today'}` : 'Whole initiative period'; return f||t ? `من ${f?fmtD(f):'البداية'} إلى ${t?fmtD(t):'تاريخه'}` : 'كامل فترة المبادرة'; }
+/* ===== متابعة المراقبين الميدانيين (تطبيق الرصد الميداني) ===== */
+async function loadFieldMembers(){ if(S.fieldMembers || MODE!=='cloud' || !can.admin()) return S.fieldMembers||[];
+  try{ const {data}=await sb.from('survey_members').select('id,full_name,email,role,approved').in('role',FIELD_ROLES); S.fieldMembers=data||[]; }catch(_){ S.fieldMembers=[]; } return S.fieldMembers; }
+async function renderFieldBox(){ const box=$('#repField'); if(!box) return;
+  const {list,f,t,d,g}=reportSet(); const fl=list.filter(v=>v.source==='field'); const mem=await loadFieldMembers(); const _d=new Date(), td=_d.getFullYear()+'-'+String(_d.getMonth()+1).padStart(2,'0')+'-'+String(_d.getDate()).padStart(2,'0');
+  const by={}; const key=v=>v.owner||v.created_by||'—';
+  mem.filter(m=>m.approved).forEach(m=>by[m.id]={id:m.id, name:m.full_name||m.email, side:m.role==='contractor'?'مراقب المقاول':'مراقب الشركة', list:[]});
+  fl.forEach(v=>{ const k=key(v); if(!by[k]) by[k]={id:k, name:v.created_by||'—', side:v.contractor?'مراقب المقاول':'مراقب الشركة', list:[]}; by[k].list.push(v); });
+  const rows=Object.values(by).map(r=>{ const L=r.list; const last=L.reduce((a,v)=>(v.created_at||'')>a?(v.created_at||''):a,'');
+    return {...r, n:L.length, viol:L.filter(v=>v.rec_kind==='مخالفة').length, bad:L.filter(v=>v.result===R_BAD||v.result===R_REM).length, today:L.filter(v=>v.visit_date===td).length, last, dists:[...new Set(L.map(v=>v.district).filter(Boolean))]}; })
+    .sort((a,b)=>b.n-a.n || a.name.localeCompare(b.name,'ar'));
+  const tot={n:fl.length, viol:fl.filter(v=>v.rec_kind==='مخالفة').length, insp:rows.filter(r=>r.n).length};
+  const ago=iso=>{ if(!iso) return '—'; const m=Math.round((Date.now()-new Date(iso))/60000); return m<1? 'الآن' : m<60? `قبل ${m} د` : m<1440? `قبل ${Math.round(m/60)} س` : new Date(iso).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn'); };
+  box.innerHTML=`<h3>متابعة المراقبين الميدانيين</h3><p class="rep-when">رصدات تطبيق «الرصد الميداني» خلال ${esc(periodText(f,t))} · ${esc(scopeText(g,d))}. اضغط على المراقب لعرض رصداته.</p>
+    <div class="kpis" style="margin:0 0 10px"><div class="kpi"><span>الرصدات الميدانية</span><b>${tot.n}</b></div><div class="kpi bad"><span>منها مخالفات</span><b>${tot.viol}</b></div><div class="kpi"><span>مراقبون رصدوا</span><b>${tot.insp}${mem.length?' / '+mem.filter(m=>m.approved).length:''}</b></div></div>
+    ${rows.length? `<div class="tbl-wrap"><table><thead><tr><th>المراقب</th><th>الجهة</th><th>الرصدات</th><th>مخالفات</th><th>تعديات</th><th>اليوم</th><th>آخر رصدة</th><th>الأحياء</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr data-fins="${esc(r.id)}"><td><b>${esc(r.name)}</b></td><td>${esc(r.side)}</td><td>${r.n}</td><td>${r.viol}</td><td>${r.bad}</td><td>${r.today? '<span class="pill p-ok">'+r.today+'</span>' : '<span class="hint">0</span>'}</td><td>${ago(r.last)}</td><td class="mini">${esc(r.dists.slice(0,4).join('، '))}${r.dists.length>4?' …':''}</td></tr>
+        <tr data-fexp="${esc(r.id)}" hidden><td colspan="8"><div class="section-gap" style="gap:4px">${r.list.length? r.list.slice().sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||'')).map(v=>`<div class="mini" data-fv="${v.id}" style="display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid var(--line);cursor:pointer"><span class="pill ${v.rec_kind==='مخالفة'?'p-bad':'p-n'}">${esc(v.rec_kind||'معاينة')}</span><b>${esc(v.district||'')}</b><span>${esc(v.hesr_no||v.meter_no||'')}</span><span>${esc(v.result||'')}</span><span style="margin-inline-start:auto">${v.created_at? new Date(v.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn',{dateStyle:'short',timeStyle:'short'}):fmtD(v.visit_date)}</span></div>`).join('') : '<span class="hint">ما سجّل أي رصدة في هذي الفترة.</span>'}</div></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="row-btns" style="margin-top:8px"><button class="btn" id="fieldXls">تصدير رصدات المراقبين Excel</button></div>` : `<p class="hint">ما فيه رصدات ميدانية في هذي الفترة. المراقب يطلب حساب من تطبيق الرصد الميداني، وأنت توافق عليه من الإعدادات ← المستخدمون.</p>`}`;
+  box.querySelectorAll('[data-fins]').forEach(tr=>tr.onclick=()=>{ const e=box.querySelector(`[data-fexp="${CSS.escape(tr.dataset.fins)}"]`); if(e) e.hidden=!e.hidden; });
+  box.querySelectorAll('[data-fv]').forEach(el=>el.onclick=ev=>{ ev.stopPropagation(); openDetail(el.dataset.fv); });
+  const xb=$('#fieldXls'); if(xb) xb.onclick=()=>{ if(typeof XLSX==='undefined') return toast('مكتبة Excel لم تُحمّل، حدّث الصفحة');
+    const wb=XLSX.utils.book_new(); wb.Workbook={Views:[{RTL:true}]};
+    const s1=[['المراقب','الجهة','الرصدات','مخالفات','تعديات','رصدات اليوم','آخر رصدة','الأحياء'], ...rows.map(r=>[r.name,r.side,r.n,r.viol,r.bad,r.today,r.last? new Date(r.last).toLocaleString('en-GB'):'',r.dists.join('، ')])];
+    const s2=[['المراقب','الجهة','التاريخ والوقت','النوع','المحافظة','الحي','رقم الحصر','رقم العداد','النتيجة','نوع المخالفة','المخالف','الإحداثية','الملاحظات'],
+      ...rows.flatMap(r=>r.list.map(v=>[r.name,r.side,v.created_at? new Date(v.created_at).toLocaleString('en-GB'):v.visit_date,v.rec_kind||'معاينة',v.governorate||'',v.district||'',v.hesr_no||'',v.meter_no||'',v.result||'',(v.viol&&v.viol.type)||'',v.viol? [v.viol.known,v.viol.name].filter(Boolean).join(' — '):'',v.lat? v.lat+','+v.lng:'',v.notes||'']))];
+    [[s1,'ملخص المراقبين'],[s2,'الرصدات']].forEach(([a,n])=>{ const ws=XLSX.utils.aoa_to_sheet(a); ws['!cols']=a[0].map(()=>({wch:18})); XLSX.utils.book_append_sheet(wb,ws,n); });
+    const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}); saveBlob(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), `رصدات_المراقبين_${(f||'')}_${(t||'')}.xlsx`); };
+}
 function renderReportPreview(){
   const {list,f,t,d,g}=reportSet(); const st=stats(list); const ds=districtStats(list, g, d);
   const planned = ds.reduce((a,r)=>a+r.planned,0), done=ds.reduce((a,r)=>a+r.done,0);
@@ -2109,7 +2140,7 @@ function renderReportPreview(){
     ${ds.map(r=>`<tr style="cursor:default"><td>${esc(r.governorate)}</td><td>${esc(r.district)}</td><td>${r.planned||'—'}</td><td>${r.done}</td><td>${r.pct==null?'—':r.pct+'%'}</td><td>${r.outside}</td><td>${r.bad}</td><td>${r.removed}</td><td>${r.leak}</td></tr>`).join('') || '<tr><td colspan="9" class="empty">لا توجد بيانات في هذه الفترة</td></tr>'}
     </tbody></table></div></div>`;
 }
-['#rFrom','#rTo','#rGov','#rDist','#rRes'].forEach(id=>$(id).addEventListener('input', ()=>setTimeout(renderReportPreview)));
+['#rFrom','#rTo','#rGov','#rDist','#rRes'].forEach(id=>$(id).addEventListener('input', ()=>setTimeout(()=>{ renderReportPreview(); renderFieldBox(); })));
 ['#rFrom','#rTo'].forEach(id=>$(id).addEventListener('input', ()=>setTimeout(()=>{ slSync(); if(typeof SL2!=='undefined' && SL2.auto && $('#sl2Slots')) sl2Auto(); const pv=$('#slidePrev'); if(pv) pv.innerHTML=''; })));
 $$('#periodBtns [data-per]').forEach(b=>b.addEventListener('click', ()=>setTimeout(()=>{ slSync(); if(typeof SL2!=='undefined' && SL2.auto && $('#sl2Slots')) sl2Auto(); const pv=$('#slidePrev'); if(pv) pv.innerHTML=''; },60)));
 $('#rDistBtn').onclick=e=>{ e.preventDefault(); const b=$('#rDistBox'); if(b.hidden) rDistUI(); b.hidden=!b.hidden; };
@@ -2201,7 +2232,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.31-7';
+const APP_VER='2026.12.31-8';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -4644,9 +4675,9 @@ async function renderSettings(){
     <td style="text-align:center"><input type="checkbox" data-mup="${m.id}" ${m.role==='admin'||m.can_upload?'checked':''} ${m.role==='admin'?'disabled title="مدير المبادرة يملك الصلاحية دائماً"':''} style="width:20px;height:20px"></td>
     <td>${m.approved?'<span class="pill p-ok">مفعّل</span>':'<span class="pill p-warn">بانتظار الموافقة</span>'}</td>
     <td>${m.approved?`<button class="btn sm" data-mapp="${m.id}" data-v="0">إيقاف</button>`:`<button class="btn sm pri" data-mapp="${m.id}" data-v="1">موافقة</button>`}</td></tr>`).join('')}</tbody></table></div>`;
-  $$('[data-mrole]').forEach(s=>s.onchange=async()=>{ const {error}=await sb.from('survey_members').update({role:s.value}).eq('id',s.dataset.mrole); toast(error?error.message:'تم تحديث الصلاحية'); });
+  $$('[data-mrole]').forEach(s=>s.onchange=async()=>{ S.fieldMembers=null; const {error}=await sb.from('survey_members').update({role:s.value}).eq('id',s.dataset.mrole); toast(error?error.message:'تم تحديث الصلاحية'); });
   $$('[data-mup]').forEach(c=>c.onchange=async()=>{ const {error}=await sb.from('survey_members').update({can_upload:c.checked}).eq('id',c.dataset.mup); toast(error? (/can_upload/.test(error.message)?'شغّل أمر إضافة صلاحية الملف الشامل في Supabase أولاً':error.message) : (c.checked?'تم منح صلاحية رفع الملف الشامل':'تم سحب صلاحية رفع الملف الشامل')); });
-  $$('[data-mapp]').forEach(b=>b.onclick=async()=>{ const {error}=await sb.from('survey_members').update({approved:b.dataset.v==='1'}).eq('id',b.dataset.mapp); toast(error?error.message:'تم'); renderSettings(); });
+  $$('[data-mapp]').forEach(b=>b.onclick=async()=>{ S.fieldMembers=null; const {error}=await sb.from('survey_members').update({approved:b.dataset.v==='1'}).eq('id',b.dataset.mapp); toast(error?error.message:'تم'); renderSettings(); });
 }
 $('#localRole').onchange = e=>{ S.role=e.target.value; lsSet('hs_role', S.role); applyRole(); show(S.tab); };
 $('#wipeLocal').onclick = async()=>{ if(!confirm('مسح كل البيانات التجريبية من هذا الجهاز؟')) return; for(const s of ['sites','visits','media','daily','districts','comp']) await IDB.clear(s); await DB.loadAll(); buildSiteIdx(); render(); toast('تم المسح'); };

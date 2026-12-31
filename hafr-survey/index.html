@@ -2023,7 +2023,7 @@ async function openDetail(id){
   const work = {...v}; const newFiles=[];
   $('#dTitle').textContent = `معاينة ${v.hesr_no? 'حصر '+v.hesr_no : ''} · ${fmtD(v.visit_date)}`;
   const body=$('#dBody');
-  const VI=v.viol||null; const VL=[['نوع المخالفة',VI&&VI.type],['الوصف',VI&&VI.desc],['المخالف',VI&&VI.known],['اسم المخالف',VI&&VI.name],['رقم الهوية / السجل',VI&&VI.nid],['الجوال',VI&&VI.phone],['صفة المخالف',VI&&VI.capacity],['الإجراء في الموقع',VI&&VI.action]].filter(x=>x[1]);
+  const VI=v.viol||null; const VL=[['رقم المخالفة',VI&&VI.no],['نوع المخالفة',VI&&VI.type],['الوصف',VI&&VI.desc],['المخالف',VI&&VI.known],['اسم المخالف',VI&&VI.name],['رقم الهوية / السجل',VI&&VI.nid],['الجوال',VI&&VI.phone],['صفة المخالف',VI&&VI.capacity],['الإجراء في الموقع',VI&&VI.action]].filter(x=>x[1]);
   body.innerHTML = `${v.source==='field'?`<div class="match ${v.rec_kind==='مخالفة'?'p-bad':'p-n'}" style="margin-bottom:8px"><b>📱 رصد ميداني من التطبيق — ${esc(v.rec_kind||'معاينة')}</b> · ${esc(v.created_by||'')}${v.gps_acc!=null?` · دقة الموقع ±${Math.round(v.gps_acc)} م`:''}
       ${VL.length?`<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin-top:8px">${VL.map(([l,x])=>`<span class="hint">${l}</span><b>${esc(x)}</b>`).join('')}</div>`:''}</div>`:''}
     <div class="row-btns">${resPill(v)}${v.leak?'<span class="pill p-warn">بها تسريب</span>':''}${v.source==='field'?'<span class="pill p-n">📱 ميداني</span>':''}${v.site_id?'<span class="pill p-ok">ضمن المستهدف</span>':''}

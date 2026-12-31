@@ -61,6 +61,7 @@ const CONFIG={ SUPABASE_URL:'https://hdahvjrtpmkoaqyhccfy.supabase.co', SUPABASE
     'القيصومة': ['الأندلس','الخالدية','الروضة','الشفاء','الصناعية','العزيزية','الفيصلية','المحمدية','النسيم','الهداية']
   } };
 const R_OK='لا يوجد تعدي', R_BAD='يوجد تعدي', R_REM='تمت الإزالة';
+const VIOL_ACTIONS=['إزالة التعدي','فصل الخدمة','إنذار المخالف','تحرير محضر ضبط','رفع للمعالجة','تصوير وتوثيق فقط'];
 const VIOL_TYPES=['توصيلة غير نظامية (بدون عداد)','ربط مباشر قبل العداد','تجاوز العداد (Bypass)','العبث بالعداد أو أختامه','إعادة التوصيل بعد الفصل','استخدام مضخة على الشبكة مباشرة','تعدٍ على خط أو محبس الشبكة','تسريب ناتج عن تعدٍ','أخرى'];
 const FIELD_ROLES=['inspector','contractor'], ROLE_NAMES={inspector:'مراقب ميداني (الشركة)',contractor:'مراقب المقاول',admin:'مدير المبادرة',editor:'مدخل بيانات',viewer:'اطلاع ومتابعة'};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -192,7 +193,7 @@ async function viewRec(id){
   const r=await IDB.get('recs',id); if(!r) return viewHome();
   const imgs=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) imgs.push({u:URL.createObjectURL(p.blob), v:p.kind==='video'}); }
   const V=r.viol||{}; const rows=[['النوع',r.rec_kind],['المحافظة / الحي',`${r.governorate} · ${r.district}`],['رقم الحصر',r.hesr_no],['رقم العداد',r.meter_no],['رقم الحساب',r.account_no],['قراءة العداد',r.meter_reading],['النتيجة',r.result],['التسريب',r.leak===true?'يوجد':r.leak===false?'لا يوجد':''],['المحبس',r.valve],['حالة العداد',r.meter_condition],['العقار',r.property],
-    ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} ${r.loc_src==='paste'?'(ملصق)':r.loc_src==='map'?'(من الخريطة)':r.gps_acc!=null?'(±'+r.gps_acc+' م)':''}`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
+    ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['رقم المخالفة',V.no||r.viol_no],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} ${r.loc_src==='paste'?'(ملصق)':r.loc_src==='map'?'(من الخريطة)':r.gps_acc!=null?'(±'+r.gps_acc+' م)':''}`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل الرصدة</h2></div>
     <div class="card"><span class="pill ${r.status==='sent'?'p-ok':'p-wait'}">${r.status==='sent'?'✓ أُرسلت للمنصة':'⏳ محفوظة في الجوال'}</span>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin-top:10px;font-size:14px">${rows.map(([l,x])=>`<span class="hint">${l}</span><b style="word-break:break-word">${esc(x)}</b>`).join('')}</div>
@@ -307,12 +308,14 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     <div class="grid2"><label class="f">رقم العداد<input class="in" data-k="meter_no" inputmode="numeric" dir="ltr" value="${esc(F.meter_no||'')}"></label><label class="f">قراءة العداد<input class="in" data-k="meter_reading" inputmode="numeric" dir="ltr" value="${esc(F.meter_reading||'')}"></label></div>
     <label class="f">رقم الحساب<input class="in" data-k="account_no" inputmode="numeric" dir="ltr" value="${esc(F.account_no||'')}"></label>
     <div class="hint req" style="margin-bottom:6px">نتيجة الكشف</div>${seg('result',[R_OK,R_BAD,R_REM],F.result)}
+    ${!isV && (F.result===R_BAD||F.result===R_REM)? `<label class="f">رقم المخالفة المرصودة<input class="in" data-k="viol_no" dir="ltr" placeholder="مثال: SWA-123456" value="${esc(F.viol_no||'')}"></label>`:''}
     <div class="hint" style="margin-bottom:6px">التسريب</div>${seg('leak',['يوجد تسريب','لا يوجد'],F.leak===true?'يوجد تسريب':F.leak===false?'لا يوجد':'')}
     <div class="hint" style="margin-bottom:6px">المحبس</div>${seg('valve',['مفتوح','مقفول','تالف','لا يوجد'],F.valve)}
     <div class="hint" style="margin-bottom:6px">حالة العداد</div>${seg('meter_condition',['سليم','تالف','متوقف','لا يوجد عداد'],F.meter_condition)}
     <div class="grid2"><label class="f">نوع العقار<select class="in" data-k="prop_type"><option value="">—</option>${['سكني','تجاري','حكومي','مسجد','استراحة','زراعي','صناعي','أرض فضاء'].map(o=>`<option ${o===F.prop_type?'selected':''}>${o}</option>`).join('')}</select></label>
       <label class="f">حالة العقار<select class="in" data-k="prop_state"><option value="">—</option>${['مأهول','غير مأهول','مهجور','مغلق','تحت الإنشاء'].map(o=>`<option ${o===F.prop_state?'selected':''}>${o}</option>`).join('')}</select></label></div></div>
   ${isV? `<div class="card viol"><h3 style="color:var(--red)">أركان المخالفة</h3>
+    <label class="f">رقم المخالفة المرصودة<input class="in" data-k="viol_no" dir="ltr" placeholder="مثال: SWA-123456" value="${esc(F.viol_no||'')}"></label>
     <label class="f"><span class="req">نوع المخالفة</span><select class="in" data-v2="type"><option value="">اختر</option>${VIOL_TYPES.map(o=>`<option ${o===F.viol.type?'selected':''}>${esc(o)}</option>`).join('')}</select></label>
     ${F.viol.type==='أخرى'?`<label class="f"><span class="req">حدد المخالفة</span><input class="in" data-v2="type_other" value="${esc(F.viol.type_other||'')}"></label>`:''}
     <label class="f"><span class="req">وصف المخالفة كما شوهدت في الموقع</span><textarea class="in" data-v2="desc">${esc(F.viol.desc||'')}</textarea></label>
@@ -320,7 +323,8 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     ${F.viol.known==='معلوم'? `<label class="f"><span class="req">اسم المخالف</span><input class="in" data-v2="name" value="${esc(F.viol.name||'')}"></label>
       <div class="grid2"><label class="f">رقم الهوية / السجل<input class="in" data-v2="nid" inputmode="numeric" dir="ltr" value="${esc(F.viol.nid||'')}"></label><label class="f">الجوال<input class="in" data-v2="phone" inputmode="tel" dir="ltr" value="${esc(F.viol.phone||'')}"></label></div>
       <label class="f">صفة المخالف<select class="in" data-v2="capacity"><option value="">—</option>${['مالك','مستأجر','مقاول/عامل','أخرى'].map(o=>`<option ${o===F.viol.capacity?'selected':''}>${o}</option>`).join('')}</select></label>` : ''}
-    <label class="f">الإجراء المتخذ في الموقع<select class="in" data-v2="action"><option value="">—</option>${['إزالة التعدي','فصل الخدمة','إنذار المخالف','تحرير محضر ضبط','رفع للمعالجة'].map(o=>`<option ${o===F.viol.action?'selected':''}>${o}</option>`).join('')}</select></label>
+    <div class="hint" style="margin-bottom:6px">الإجراءات المتخذة في الموقع <span style="font-size:12px">(تقدر تختار أكثر من إجراء)</span></div>
+    <div class="seg" style="grid-auto-flow:row;grid-template-columns:1fr 1fr" data-multi="actions">${VIOL_ACTIONS.map(o=>`<button type="button" data-v="${esc(o)}" class="${(F.viol.actions||[]).includes(o)?'on':''}">${(F.viol.actions||[]).includes(o)?'✓ ':''}${esc(o)}</button>`).join('')}</div>
     <div class="hint">الصور إلزامية للمخالفة: صورتين على الأقل (المخالفة + الموقع العام).</div></div>` : ''}
   <div class="card"><h3 class="req" style="display:inline">الصور والفيديو</h3> <span class="hint">صور الكاميرا ينختم عليها التاريخ والإحداثيات</span>
     <div class="grid2" style="margin-top:8px"><label class="btn pri">📷 تصوير صورة<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>
@@ -337,11 +341,14 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   if($('#mapOpen')) $('#mapOpen').onclick=openMapPicker;
   $('#back').onclick=()=>{ if((S.photos.length || F.hesr_no || F.meter_no) && !confirm('تجاهل الرصدة؟')) return; viewHome(); };
   $$('[data-k]').forEach(el=>el.oninput=el.onchange=()=>{ F[el.dataset.k]=el.value; if(el.dataset.k==='governorate'){ F.district=''; renderForm(); } });
+  $$('[data-multi] button').forEach(b=>b.onclick=()=>{ const k=b.parentNode.dataset.multi, v=b.dataset.v; const a=F.viol[k]=F.viol[k]||[]; const i=a.indexOf(v); if(i>=0) a.splice(i,1); else a.push(v);
+    b.classList.toggle('on',i<0); b.textContent=(i<0?'✓ ':'')+v; });
   $$('[data-v2]').forEach(el=>el.oninput=el.onchange=()=>{ F.viol[el.dataset.v2]=el.value; if(el.dataset.v2==='type') renderForm(); });
   $$('[data-seg] button').forEach(b=>b.onclick=()=>{ const k=b.parentNode.dataset.seg, v=b.dataset.v;
     if(k==='loc_mode'){ F.loc_mode=v; if(v==='📡 تلقائي'){ F.mlat=F.mlng=null; F.loc_src='gps'; } else if(v==='🗺️ الخريطة' && F.loc_src!=='map'){ F.mlat=F.mlng=null; } renderForm(); return; }
     if(k==='rec_kind'){ F.rec_kind=v; if(v==='مخالفة' && !F.result) F.result=R_BAD; renderForm(); return; }
     if(k==='known'){ F.viol.known=v; renderForm(); return; }
+    if(k==='result' && !isV){ F.result=v; renderForm(); return; }
     if(k==='leak') F.leak= v==='يوجد تسريب'; else F[k]=v; b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); });
   $('#cam').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addMedia([f],'camera'); };
   $('#vid').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addMedia([f],'camera'); };
@@ -382,12 +389,13 @@ async function saveRec(){ const F=S.form; const errs=validate(F);
   const b=$('#save'); b.disabled=true; b.textContent='جاري الحفظ…';
   const g=S.gps; const v=F.viol; const vtype=v.type==='أخرى'? v.type_other : v.type;
   const property=[F.prop_type,F.prop_state].filter(Boolean).join(' · ');
-  const vtxt = F.rec_kind==='مخالفة'? [`مخالفة: ${vtype}`, `الوصف: ${v.desc}`, `المخالف: ${v.known}${v.known==='معلوم'?` — ${v.name}${v.capacity?' ('+v.capacity+')':''}${v.phone?' · '+v.phone:''}`:''}`, v.action?`الإجراء: ${v.action}`:''].filter(Boolean).join(' · ') : '';
+  const vtxt = F.rec_kind==='مخالفة'? [`مخالفة: ${vtype}`, `الوصف: ${v.desc}`, `المخالف: ${v.known}${v.known==='معلوم'?` — ${v.name}${v.capacity?' ('+v.capacity+')':''}${v.phone?' · '+v.phone:''}`:''}`, (v.actions||[]).length?`الإجراء: ${v.actions.join('، ')}`:''].filter(Boolean).join(' · ') : '';
+  const vno=(F.viol_no||'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).toUpperCase();
   const rec={ id:F.id, owner:S.user.id, owner_name:S.member.full_name||S.user.email, role:S.member.role, status:'pending', created_at:new Date().toISOString(), visit_date:today(),
     rec_kind:F.rec_kind, governorate:F.governorate, district:F.district, hesr_no:digits(F.hesr_no), meter_no:digits(F.meter_no), account_no:digits(F.account_no), meter_reading:digits(F.meter_reading),
     ...(F.loc_mode!=='📡 تلقائي'? {lat:F.mlat, lng:F.mlng, gps_acc:null, loc_src:F.loc_src} : {lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), loc_src:'gps'}), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
-    notes:[vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '),
-    viol: F.rec_kind==='مخالفة'? {...v, type:vtype} : null, photos:S.photos.map(p=>p.id), paths:Object.fromEntries(S.photos.map(p=>[p.id,`${F.id}/${p.id}.${p.ext||'jpg'}`])) };
+    notes:[vno?`رقم المخالفة: ${vno}`:'', vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '), viol_no:vno,
+    viol: F.rec_kind==='مخالفة'? {...v, type:vtype, action:(v.actions||[]).join('، '), no:vno||undefined} : (vno? {no:vno} : null), photos:S.photos.map(p=>p.id), paths:Object.fromEntries(S.photos.map(p=>[p.id,`${F.id}/${p.id}.${p.ext||'jpg'}`])) };
   try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, kind:p.kind||'image', ext:p.ext||'jpg', mime:p.mime||'image/jpeg', src:p.src, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
   catch(e){ b.disabled=false; b.textContent='حفظ وإرسال'; return toast('تعذر الحفظ في الجوال: '+e.message,5000); }
   lsSet('fs_last',{governorate:F.governorate, district:F.district}); stopGps();
@@ -431,7 +439,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2026.12.31-f6';
+const APP_VER='2026.12.31-f7';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

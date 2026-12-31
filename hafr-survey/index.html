@@ -3582,7 +3582,8 @@ function itemsFromRows(rows, sheet){
       const dv=tk? r[tk] : null, idate = dv instanceof Date? isoD(dv) : (()=>{ const m=normalize(String(dv||'')).match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})|(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/); return m? (m[1]?`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:`${m[6]}-${m[5].padStart(2,'0')}-${m[4].padStart(2,'0')}`) : ''; })();
       const ex=Object.fromEntries(Object.entries(r).map(([k,v])=>[k, v instanceof Date? isoD(v) : v])); if(sheet) ex._sheet=sheet; if(idate) ex._date=idate; if(yk && r[yk]) ex._type=String(r[yk]).trim();
       const hz=col.hesr?cleanNum(r[col.hesr]):''; return { hesr_no: hz.length>=10? hz : '', meter_no:col.meter?cleanNum(r[col.meter]):'', account_no:col.account?cleanNum(r[col.account]):'', lat, lng, district:dist, governorate:gov, extra:ex }; })
-    .filter(i=>i.hesr_no||i.meter_no||i.account_no||(i.lat&&i.lng))
+    /* نحتفظ حتى بالسطر اللي ما فيه أرقام ولا إحداثيات إذا فيه حي أو وصف موقع، عشان ما يضيع بلاغ */
+    .filter(i=>i.hesr_no||i.meter_no||i.account_no||(i.lat&&i.lng)||i.district||(lk&&String(i.extra[lk]||'').trim()))
     .map(i=>{ /* بدون حي: حي أقرب معاينة مسجلة (في حدود 400 متر) */
       if(!i.district && i.lat && i.lng){ let bd=400, bv=null; for(const v of S.visits){ if(v.lat==null||v.lat===''||!v.district) continue; if(Math.abs(v.lat-i.lat)>0.005||Math.abs(v.lng-i.lng)>0.005) continue; const d=haversine(i.lat,i.lng,+v.lat,+v.lng); if(d<bd){ bd=d; bv=v; } }
         if(bv){ i.district=bv.district; i.governorate=i.governorate||bv.governorate||''; i.extra._distAuto=1; } }
@@ -3732,7 +3733,7 @@ function reqByDist(r){ const V=new Map(S.visits.map(v=>[v.id,v])), G=new Map();
     g.items.push(i); if(i.visit_id||i.status==='mk') g.done++; else if(i.status!=='na') g.pend++; });
   return [...G.values()].sort((a,b)=>b.pend-a.pend || a.name.localeCompare(b.name,'ar')); }
 const reqPend = d => d.items.filter(i=>!i.visit_id && i.status!=='mk' && i.status!=='na');
-function reqTeamRow(i,k){ const ex=i.extra||{}; return [k+1, i.hesr_no||'', i.meter_no||'', i.account_no||'', ex._type||'', ex._date?fmtD(ex._date):'', i.lat? `${(+i.lat).toFixed(6)}, ${(+i.lng).toFixed(6)}`:'', mapsUrl(i.lat,i.lng)]; }
+function reqTeamRow(i,k){ const ex=i.extra||{}; const lt=Object.entries(ex).find(([kk])=>/موقع|[اإ]حداث|location/i.test(kk)); return [k+1, i.hesr_no||'', i.meter_no||'', i.account_no||'', ex._type||'', ex._date?fmtD(ex._date):'', i.lat? `${(+i.lat).toFixed(6)}, ${(+i.lng).toFixed(6)}` : (lt? String(lt[1]||'') : ''), mapsUrl(i.lat,i.lng)]; }
 async function reqTeamExcel(r, D){
   if(typeof ExcelJS==='undefined') throw new Error('مكتبة Excel لم تُحمّل، حدّث الصفحة'); if(!D.length) throw new Error('كل المواقع تمت معاينتها');
   const wb=new ExcelJS.Workbook(); const head=['م','رقم الحصر','رقم العداد','رقم الحساب','نوع البلاغ','تاريخ البلاغ','الإحداثية','الموقع على الخريطة','نتيجة المعاينة','ملاحظات الفريق'];

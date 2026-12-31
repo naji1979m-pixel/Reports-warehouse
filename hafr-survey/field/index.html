@@ -186,6 +186,7 @@ async function pullMine(){
   }catch(e){} finally{ pulling=false; }
 }
 
+function paintProg(r){ const el=document.querySelector(`[data-open="${r.id}"] small`); if(el && r.prog) el.textContent=r.prog; }
 /* ===== تفاصيل الرصدة والحذف ===== */
 const DEL_HOURS=24;
 function canDel(r){ return r.status!=='sent' || S.member.role==='admin' || (Date.now()-new Date(r.created_at).getTime() < DEL_HOURS*3600e3); }
@@ -197,6 +198,8 @@ async function viewRec(id){
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل الرصدة</h2></div>
     <div class="card"><span class="pill ${r.status==='sent'?'p-ok':'p-wait'}">${r.status==='sent'?'✓ أُرسلت للمنصة':'⏳ محفوظة في الجوال'}</span>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin-top:10px;font-size:14px">${rows.map(([l,x])=>`<span class="hint">${l}</span><b style="word-break:break-word">${esc(x)}</b>`).join('')}</div>
+      ${r.status!=='sent'? `<p class="hint" style="margin-top:10px">انرسل ${(r.sentPhotos||[]).length} من ${r.photos.length} مرفق${r.visit_ok?' · بيانات الرصدة وصلت المنصة':''}</p>${r.err_raw?`<p class="err" dir="ltr" style="font-size:12px;text-align:left">${esc(r.err_raw)}</p>`:''}`:''}
+      ${(r.skipped||[]).length? `<p class="err">${r.skipped.length} مرفق ما انرسل لأنه أكبر من الحجم المسموح (${MAX_VIDEO_MB} ميجا). صوّر مقطع أقصر وأضفه للرصدة من المنصة.</p>`:''}
       ${r.notes&&!r.viol?`<p class="hint" style="margin-top:10px">${esc(r.notes)}</p>`:''}
       ${imgs.length?`<div class="photos">${imgs.map(x=>`<div>${x.v?`<video src="${x.u}" controls playsinline style="width:100%;height:100%;object-fit:cover"></video>`:`<img src="${x.u}" alt="">`}</div>`).join('')}</div>`:(r.status==='sent'?'<p class="hint">الصور محفوظة في المنصة.</p>':'')}</div>
     ${canDel(r)? `<button class="btn red big" id="del">🗑️ حذف الرصدة</button><p class="hint" style="text-align:center">${r.status==='sent'? (S.member.role==='admin'?'بتنحذف من المنصة نهائياً مع صورها.':`بتنحذف من المنصة مع صورها. الحذف متاح خلال ${DEL_HOURS} ساعة من التسجيل.`) : 'الرصدة ما انرسلت بعد، بتنحذف من الجوال.'}</p>`
@@ -355,7 +358,7 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   $('#gal').onchange=async e=>{ const fs=[...e.target.files]; e.target.value=''; if(fs.length) await addMedia(fs,'gallery'); };
   $('#pasteBtn').onclick=pasteFromClipboard;
   $('#save').onclick=saveRec; }
-const MAX_VIDEO_MB=100;
+const MAX_VIDEO_MB=50;
 async function addMedia(files, src){
   for(const f of files){ const isV=(f.type||'').startsWith('video/') || /\.(mov|mp4|m4v|3gp|webm)$/i.test(f.name||'');
     const gps=S.gps&&!S.gps.err? {...S.gps} : null;
@@ -419,27 +422,35 @@ async function sendOne(r){
   r.sentPhotos=r.sentPhotos||[];
   for(const pid of r.photos){ if(r.sentPhotos.includes(pid)) continue; const p=await IDB.get('photos',pid); if(!p) continue;
     const isV=p.kind==='video', ext=p.ext||'jpg', path=`${r.id}/${pid}.${ext}`, tpath=`${r.id}/${pid}_t.jpg`;
+    r.prog=`جاري رفع المرفق ${r.sentPhotos.length+1} من ${r.photos.length}`; paintProg(r);
     const up=await sb.storage.from(CONFIG.BUCKET).upload(path, p.blob, {contentType:p.mime||(isV?'video/mp4':'image/jpeg'), upsert:false});
-    if(up.error && !/exists|Duplicate/i.test(up.error.message||'')) throw up.error;
+    if(up.error && !/exists|Duplicate/i.test(up.error.message||'')){
+      const em=String(up.error.message||up.error.error||up.error.statusCode||'');
+      /* ملف أكبر من الحد المسموح في الخادم: نتجاوزه ونكمل باقي المرفقات بدل ما تتعطل الرصدة كلها */
+      if(/too large|payload|413|exceeded|maximum allowed size/i.test(em) || up.error.statusCode==413 || up.error.statusCode=='413'){
+        r.skipped=r.skipped||[]; if(!r.skipped.includes(pid)) r.skipped.push(pid); r.sentPhotos.push(pid); await IDB.put('recs',r); continue; }
+      const e=new Error(em||'upload'); e.stage='upload'; throw e; }
     const t=isV? null : await makeTile(p.blob); if(t) await sb.storage.from(CONFIG.BUCKET).upload(tpath, t, {contentType:'image/jpeg', upsert:true}).catch(()=>{});
     const ph=t? await pHash(t) : null;
     const mrow={id:pid, visit_id:r.id, type:isV?'video':'image', name:`field_${pid.slice(0,8)}.${ext}`, path, created_at:p.at}; if(ph) mrow.phash=ph;
     let mq=await sb.from('survey_media').insert(mrow); if(mq.error && /phash/.test(mq.error.message||'')){ delete mrow.phash; mq=await sb.from('survey_media').insert(mrow); }
-    if(mq.error && !(mq.error.code==='23505')) throw mq.error;
+    if(mq.error && !(mq.error.code==='23505')){ const e=new Error(mq.error.message||'media'); e.stage='media'; throw e; }
     r.sentPhotos.push(pid); await IDB.put('recs',r); }
-  r.status='sent'; r.err=null; r.sent_at=new Date().toISOString(); await IDB.put('recs',r);
+  r.status='sent'; r.err=null; r.err_raw=null; r.prog=null; r.sent_at=new Date().toISOString(); await IDB.put('recs',r);
   for(const pid of r.photos) await IDB.del('photos',pid).catch(()=>{});  /* تفريغ مساحة الجوال بعد الإرسال */
 }
 async function syncAll(manual){
   if(S.syncing || !navigator.onLine || !sb || !S.user) return; S.syncing=true; let ok=0, bad=0;
   try{ const list=(await IDB.all('recs')).filter(r=>r.owner===S.user.id && r.status!=='sent').sort((a,b)=>a.created_at.localeCompare(b.created_at));
-    for(const r of list){ try{ await sendOne(r); ok++; }catch(e){ bad++; r.err= /JWT|auth/i.test(e.message||'')? 'انتهت الجلسة، سجل دخول من جديد' : /permission|policy|row-level/i.test(e.message||'')? 'الحساب ما عنده صلاحية الإرسال' : 'تعذر الإرسال، بيعيد المحاولة'; await IDB.put('recs',r); } } }
+    for(const r of list){ try{ await sendOne(r); ok++; }catch(e){ bad++; const m=String(e&&e.message||e||'');
+      r.err= /JWT|auth|token/i.test(m)? 'انتهت الجلسة، سجل دخول من جديد' : /permission|policy|row-level|security/i.test(m)? 'الحساب ما عنده صلاحية الإرسال' : /fetch|network|Load failed|timed? ?out|abort/i.test(m)? 'الإنترنت ضعيف، بيعيد المحاولة' : 'تعذر الإرسال، بيعيد المحاولة';
+      r.err_raw=(e.stage?e.stage+': ':'')+m.slice(0,200); r.prog=null; await IDB.put('recs',r); } } }
   finally{ S.syncing=false; }
   if(ok||bad||manual){ if(ok) toast(`انرسلت ${ok} رصدة للمنصة ✓`); else if(bad) toast('تعذر إرسال بعض الرصدات، بيعيد المحاولة تلقائياً',4000); if(!$('#save')) viewHome(); }
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2026.12.31-f7';
+const APP_VER='2026.12.31-f8';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

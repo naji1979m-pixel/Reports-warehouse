@@ -161,7 +161,7 @@ async function viewHome(){
     <div class="kpis"><div><b>${td.length}</b><small>رصدات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
     ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
     <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} صورة${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
-      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
+      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
     <div class="foot"><button class="btn pri big" id="newRec">＋ رصدة جديدة</button></div>`;
   $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
   $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm(); if($('#syncNow')) $('#syncNow').onclick=()=>syncAll(true);
@@ -329,6 +329,10 @@ async function syncAll(manual){
   if(ok||bad||manual){ if(ok) toast(`انرسلت ${ok} رصدة للمنصة ✓`); else if(bad) toast('تعذر إرسال بعض الرصدات، بيعيد المحاولة تلقائياً',4000); if(!$('#save')) viewHome(); }
 }
 setInterval(()=>syncAll(), 45000);
+/* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
+const APP_VER='2026.12.31-f3';
+async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
+setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 </script>

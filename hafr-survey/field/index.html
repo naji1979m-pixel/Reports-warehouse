@@ -260,9 +260,21 @@ async function viewRec(id){
       ${imgs.length?`<div class="photos">${imgs.map(x=>`<div style="${(r.skipped||[]).includes(x.id)?'outline:3px solid var(--red)':''}">${x.v?`<video src="${x.u}" controls playsinline style="width:100%;height:100%;object-fit:cover"></video>`:`<img src="${x.u}" alt="">`}
         <span style="position:absolute;bottom:4px;inset-inline-end:4px;background:${(r.skipped||[]).includes(x.id)?'var(--red)':'rgba(0,0,0,.6)'};color:#fff;font-size:11px;padding:2px 6px;border-radius:6px">${x.v?'🎥 ':''}${x.mb<1?Math.max(1,Math.round(x.mb*1024))+' KB':x.mb.toFixed(1)+' MB'}${x.sent?' ✓':''}</span>
         ${pend&&!x.sent?`<button type="button" data-rmp="${x.id}" title="حذف المرفق">×</button>`:''}</div>`).join('')}</div>${pend?'<p class="hint">اضغط × لحذف أي مرفق ما انرسل بعد.</p>':''}`:(r.status==='sent'?'<p class="hint">الصور محفوظة في المنصة.</p>':'')}</div>
+    <button class="btn big" id="shWa" style="background:#25d366;border-color:#25d366;color:#fff;margin-bottom:8px">📤 مشاركة في قروب الواتساب</button>
+    <button class="btn big" id="shCopy" style="margin-bottom:12px">📋 نسخ نص المعاملة</button>
     ${canDel(r)? `<button class="btn red big" id="del">🗑️ حذف الرصدة</button><p class="hint" style="text-align:center">${r.status==='sent'? (S.member.role==='admin'?'بتنحذف من المنصة نهائياً مع صورها.':`بتنحذف من المنصة مع صورها. الحذف متاح خلال ${DEL_HOURS} ساعة من التسجيل.`) : 'الرصدة ما انرسلت بعد، بتنحذف من الجوال.'}</p>`
       : `<p class="hint" style="text-align:center">مضى أكثر من ${DEL_HOURS} ساعة على الرصدة، وحذفها صار من صلاحية مدير المبادرة في المنصة.</p>`}`;
   $('#back').onclick=viewHome;
+  $('#shCopy').onclick=()=>copyRecText(r);
+  { let prepared=null; const loc=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) loc.push({blob:p.blob, kind:p.kind, ext:p.ext, mime:p.mime}); }
+    if(loc.length || !r.photos.length) prepared=loc;
+    $('#shWa').onclick=async()=>{ if(prepared) return shareRec(r, prepared);
+      /* المرفقات انرفعت وانمسحت من الجوال: نجيب الصور من المنصة أول، وبعدها يضغط مرة ثانية */
+      if(!navigator.onLine) return shareRec(r, []);
+      const b=$('#shWa'); b.disabled=true; b.textContent='جاري تجهيز الصور…'; const out=[];
+      try{ for(const pid of r.photos){ const path=(r.paths&&r.paths[pid])||`${r.id}/${pid}.jpg`; if(/\.(mov|mp4|m4v|3gp|webm)$/i.test(path)) continue;
+          const {data}=await sb.storage.from(CONFIG.BUCKET).download(path); if(data) out.push({blob:data, kind:'image', ext:'jpg', mime:'image/jpeg'}); } }catch(e){}
+      prepared=out; b.disabled=false; b.textContent=`📤 جاهز (${out.length} صورة) — اضغط للمشاركة`; }; }
   const rmAtt=async ids=>{ const need=r.rec_kind==='مخالفة'?2:1; const left=r.photos.filter(x=>!ids.includes(x)).length;
     if(left<need && !confirm(`بيبقى ${left} مرفق فقط، و${r.rec_kind==='مخالفة'?'المخالفة تحتاج مرفقين':'الرصدة تحتاج مرفق واحد'}. تكمل الحذف؟`)) return;
     for(const id of ids){ await IDB.del('photos',id).catch(()=>{}); }
@@ -467,8 +479,44 @@ async function saveRec(){ const F=S.form; const errs=validate(F);
   try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, kind:p.kind||'image', ext:p.ext||'jpg', mime:p.mime||'image/jpeg', src:p.src, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
   catch(e){ b.disabled=false; b.textContent='حفظ وإرسال'; return toast('تعذر الحفظ في الجوال: '+e.message,5000); }
   lsSet('fs_last',{governorate:F.governorate, district:F.district}); stopGps();
-  toast(navigator.onLine?'انحفظت، وجاري إرسالها…':'انحفظت في الجوال، وبتنرسل أول ما يرجع النت',3500);
-  viewHome(); syncAll(); }
+  syncAll(); viewSaved(rec, S.photos.slice()); }
+function viewSaved(rec, photos){
+  $('#app').innerHTML=`<div class="card" style="margin-top:20px;text-align:center"><div style="font-size:54px">✅</div><h2>انحفظت المعاملة</h2>
+    <p class="hint">${navigator.onLine?'وجاري إرسالها للمنصة…':'بتنرسل للمنصة أول ما يرجع النت'}</p>
+    <button class="btn big" id="shWa" style="background:#25d366;border-color:#25d366;color:#fff">📤 مشاركة في قروب الواتساب</button>
+    <button class="btn big" id="shCopy" style="margin-top:8px">📋 نسخ نص المعاملة</button>
+    <button class="btn pri big" id="shDone" style="margin-top:8px">تم</button></div>`;
+  $('#shWa').onclick=()=>shareRec(rec, photos.map(p=>({blob:p.blob, kind:p.kind, ext:p.ext, mime:p.mime})));
+  $('#shCopy').onclick=()=>copyRecText(rec);
+  $('#shDone').onclick=viewHome; }
+/* ===== مشاركة المعاملة في الواتساب (النص + الصور) ===== */
+function recText(r){ const V=r.viol||{}; const L=[];
+  L.push(`📋 معاملة ميدانية — ${r.rec_kind||'معاينة'}`);
+  L.push(`📍 ${r.governorate||''} · حي ${r.district||''}`);
+  if(r.hesr_no) L.push(`رقم الحصر: ${r.hesr_no}`); if(r.meter_no) L.push(`رقم العداد: ${r.meter_no}`); if(r.account_no) L.push(`رقم الحساب: ${r.account_no}`); if(r.meter_reading) L.push(`قراءة العداد: ${r.meter_reading}`);
+  if(r.result) L.push(`نتيجة الكشف: ${r.result}`);
+  const vno=V.no||r.viol_no; if(vno) L.push(`رقم المخالفة: ${vno}`);
+  if(V.type) L.push(`نوع المخالفة: ${V.type}`); if(V.desc) L.push(`الوصف: ${V.desc}`);
+  if(V.known) L.push(`المخالف: ${V.known}${V.name?' — '+V.name:''}${V.capacity?' ('+V.capacity+')':''}`);
+  const act=V.action||(V.actions||[]).join('، '); if(act) L.push(`الإجراء: ${act}`);
+  if(r.leak===true) L.push('التسريب: يوجد'); if(r.valve) L.push(`المحبس: ${r.valve}`); if(r.meter_condition) L.push(`حالة العداد: ${r.meter_condition}`); if(r.property) L.push(`العقار: ${r.property}`);
+  const free=String(r.notes||'').split(' · ').filter(x=>!/^(رقم المخالفة|مخالفة|الوصف|المخالف|الإجراء):/.test(x)).join(' · '); if(free) L.push(`ملاحظات: ${free}`);
+  if(r.lat) L.push(`الموقع: https://maps.google.com/?q=${r.lat},${r.lng}`);
+  const d=new Date(r.created_at||Date.now()); L.push(`المراقب: ${r.owner_name||''} · ${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`);
+  return L.join('\n'); }
+async function copyRecText(r){ try{ await navigator.clipboard.writeText(recText(r)); toast('انتسخ النص ✓ الصقه في القروب'); }catch(e){ toast('تعذر النسخ'); } }
+const SHARE_MAX_MB=95;
+async function shareRec(r, media){ const text=recText(r);
+  let files=[], mb=0, skippedV=0;
+  media.forEach((m,i)=>{ const sz=m.blob.size/1048576; if(m.kind==='video' && mb+sz>SHARE_MAX_MB){ skippedV++; return; } mb+=sz;
+    files.push(new File([m.blob], `${(r.district||'معاملة').replace(/\s+/g,'_')}_${i+1}.${m.ext||'jpg'}`, {type:m.mime||(m.kind==='video'?'video/mp4':'image/jpeg')})); });
+  try{
+    if(files.length && navigator.canShare && navigator.canShare({files})){ await navigator.share({files, text}); }
+    else if(navigator.share){ await navigator.share({text}); if(files.length) toast('جهازك ما يدعم مشاركة الصور من التطبيق، انرسل النص فقط',4500); }
+    else { location.href='https://wa.me/?text='+encodeURIComponent(text); return; }
+    if(skippedV) toast(`${skippedV} فيديو ما انضاف للمشاركة لأن حجمه كبير، وهو محفوظ في المنصة`,5000);
+  }catch(e){ if(e.name==='AbortError') return;
+    try{ await navigator.share({text}); }catch(_){ location.href='https://wa.me/?text='+encodeURIComponent(text); } } }
 
 /* ===== رفع الملفات الكبيرة على دفعات (TUS) — يكمل من حيث توقف لو انقطع النت ===== */
 const TUS_CHUNK=6*1024*1024;
@@ -545,7 +593,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.01-f4';
+const APP_VER='2027.01.01-f5';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

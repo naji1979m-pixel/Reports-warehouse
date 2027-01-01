@@ -309,15 +309,62 @@ function paintGps(){ const el=$('#gps'); if(!el) return; const g=S.gps;
   el.className='gps '+cls; el.innerHTML=`📍 <span dir="ltr">${g.lat.toFixed(6)}, ${g.lng.toFixed(6)}</span> <span style="margin-inline-start:auto">الدقة ±${Math.round(g.acc)} م</span>`; }
 
 /* ===== الصور: من الكاميرا مباشرة، مع ختم التاريخ والإحداثيات ===== */
+/* ===== الختم على الصور والفيديو: التاريخ والوقت + المحافظة والحي + الإحداثية ===== */
+function stampInfo(label){ const F=S.form||{}; const d=new Date(); const g=S.gps&&!S.gps.err? S.gps : null;
+  const when=`${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
+  const place=[F.governorate, F.district?('حي '+F.district):''].filter(Boolean).join(' - ');
+  let xy='GPS: —';
+  if(F.loc_mode && F.loc_mode!=='📡 موقعي الحالي' && F.mlat) xy=`${F.mlat.toFixed(6)}, ${F.mlng.toFixed(6)} (${F.loc_src==='map'?'من الخريطة':'ملصق'})`;
+  else if(g) xy=`${g.lat.toFixed(6)}, ${g.lng.toFixed(6)} (±${Math.round(g.acc)}m)`;
+  return {when:when+(label?' · '+label:''), place, xy}; }
+function drawStamp(x, W, H, info){
+  const fs=Math.max(14, Math.round(Math.min(W,H)/26)); const pad=fs*.6, lh=fs*1.25; const lines=[info.place, info.xy, info.when].filter(Boolean); const bh=pad*1.2+lines.length*lh;
+  x.fillStyle='rgba(0,0,0,.55)'; x.fillRect(0,H-bh,W,bh); x.fillStyle='#fff'; x.textBaseline='middle';
+  lines.forEach((t,i)=>{ const ar=/[\u0600-\u06FF]/.test(t); x.font=`${i===0?700:600} ${fs}px system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`; x.direction=ar?'rtl':'ltr'; x.textAlign=ar?'right':'left';
+    x.fillText(t, ar? W-pad : pad, H-bh+pad*.6+lh*(i+.5)); }); }
 async function stampPhoto(file, label){
   const bmp=await createImageBitmap(file); const max=1600, k=Math.min(1, max/Math.max(bmp.width,bmp.height));
   const W=Math.round(bmp.width*k), H=Math.round(bmp.height*k); const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'); x.drawImage(bmp,0,0,W,H);
-  const g=S.gps&&!S.gps.err? S.gps : null; const d=new Date();
-  const line1=`${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}${label?' · '+label:''}`, line2= g? `${g.lat.toFixed(6)}, ${g.lng.toFixed(6)} (±${Math.round(g.acc)}m)` : 'GPS: —';
-  const fs=Math.max(16, Math.round(W/40)); x.font=`600 ${fs}px system-ui, sans-serif`; const pad=fs*.5, bh=fs*2.6;
-  x.fillStyle='rgba(0,0,0,.55)'; x.fillRect(0,H-bh,W,bh); x.fillStyle='#fff'; x.textBaseline='middle'; x.direction='ltr'; x.textAlign='left';
-  x.fillText(line1, pad, H-bh+fs*.8); x.fillText(line2, pad, H-bh+fs*1.85);
+  drawStamp(x, W, H, stampInfo(label));
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85)); return blob; }
+/* ===== كاميرا فيديو داخل التطبيق: تسجّل والختم محروق على الفيديو نفسه ===== */
+const canStampVideo=()=>!!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+async function openVideoRecorder(){
+  const ov=document.createElement('div'); ov.style.cssText='position:fixed;inset:0;z-index:70;background:#000;display:flex;flex-direction:column;color:#fff';
+  ov.innerHTML=`<div style="padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;display:flex;align-items:center;gap:8px"><b style="flex:1">تصوير فيديو</b><span id="vrT" style="font-variant-numeric:tabular-nums">00:00</span><button class="btn" id="vrX" style="padding:8px 12px">إلغاء</button></div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden"><canvas id="vrC" style="max-width:100%;max-height:100%"></canvas></div>
+    <div style="padding:14px 12px calc(env(safe-area-inset-bottom) + 14px);display:flex;justify-content:center;gap:18px;align-items:center">
+      <button id="vrFlip" class="btn" style="padding:10px 14px">🔄</button>
+      <button id="vrRec" style="width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#d93025"></button>
+      <span style="width:52px"></span></div>`;
+  document.body.appendChild(ov);
+  const cv=$('#vrC'), x=cv.getContext('2d'); const vid=document.createElement('video'); vid.playsInline=true; vid.muted=true; vid.setAttribute('playsinline','');
+  let stream=null, rec=null, chunks=[], raf=0, t0=0, facing='environment', closed=false;
+  const stop=()=>{ cancelAnimationFrame(raf); if(stream) stream.getTracks().forEach(t=>t.stop()); };
+  const close=()=>{ closed=true; stop(); ov.remove(); };
+  async function start(){ if(stream) stream.getTracks().forEach(t=>t.stop());
+    try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:true}); }
+    catch(e){ try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing}, audio:false}); }catch(e2){ close(); toast('ما قدرنا نفتح الكاميرا. اسمح للتطبيق بالكاميرا من الإعدادات',4500); return; } }
+    vid.srcObject=stream; await vid.play().catch(()=>{});
+    await new Promise(r=>{ if(vid.videoWidth) r(); else vid.onloadedmetadata=()=>r(); });
+    const k=Math.min(1, 1280/Math.max(vid.videoWidth,vid.videoHeight)); cv.width=Math.round(vid.videoWidth*k); cv.height=Math.round(vid.videoHeight*k);
+    cancelAnimationFrame(raf); const loop=()=>{ if(closed) return; x.drawImage(vid,0,0,cv.width,cv.height); drawStamp(x, cv.width, cv.height, stampInfo(''));
+      if(rec && rec.state==='recording'){ const sec=Math.floor((Date.now()-t0)/1000); $('#vrT').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'); }
+      raf=requestAnimationFrame(loop); }; loop(); }
+  await start();
+  $('#vrX').onclick=()=>{ if(rec && rec.state==='recording'){ rec.onstop=null; rec.stop(); } close(); };
+  $('#vrFlip').onclick=async()=>{ if(rec && rec.state==='recording') return; facing=facing==='environment'?'user':'environment'; await start(); };
+  $('#vrRec').onclick=()=>{ const btn=$('#vrRec');
+    if(rec && rec.state==='recording'){ rec.stop(); btn.disabled=true; return; }
+    const out=cv.captureStream(30); stream.getAudioTracks().forEach(t=>out.addTrack(t));
+    const types=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']; const mt=types.find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+    try{ rec=new MediaRecorder(out, mt?{mimeType:mt, videoBitsPerSecond:2500000}:{videoBitsPerSecond:2500000}); }catch(e){ toast('جهازك ما يدعم التسجيل من التطبيق، بنفتح كاميرا الجوال',4000); close(); $('#vid').click(); return; }
+    chunks=[]; rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+    rec.onstop=async()=>{ const type=(rec.mimeType||mt||'video/mp4').split(';')[0]; const blob=new Blob(chunks,{type}); close();
+      if(!blob.size) return toast('ما انحفظ الفيديو، جرّب مرة ثانية');
+      const ext=/mp4/.test(type)?'mp4':'webm'; const f=new File([blob],`video.${ext}`,{type}); await addMedia([f],'camera'); toast('انضاف الفيديو ✓'); };
+    rec.start(1000); t0=Date.now(); btn.style.borderRadius='16px'; btn.style.transform='scale(.8)'; $('#vrFlip').disabled=true; };
+}
 
 /* ===== نموذج الرصدة ===== */
 function viewForm(){
@@ -408,9 +455,9 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     <div class="hint" style="margin-bottom:6px">الإجراءات المتخذة في الموقع <span style="font-size:12px">(تقدر تختار أكثر من إجراء)</span></div>
     <div class="seg" style="grid-auto-flow:row;grid-template-columns:1fr 1fr" data-multi="actions">${VIOL_ACTIONS.map(o=>`<button type="button" data-v="${esc(o)}" class="${(F.viol.actions||[]).includes(o)?'on':''}">${(F.viol.actions||[]).includes(o)?'✓ ':''}${esc(o)}</button>`).join('')}</div>
     <div class="hint">الصور إلزامية للمخالفة: صورتين على الأقل (المخالفة + الموقع العام).</div></div>` : ''}
-  <div class="card"><h3 class="req" style="display:inline">الصور والفيديو</h3> <span class="hint">صور الكاميرا ينختم عليها التاريخ والإحداثيات</span>
+  <div class="card"><h3 class="req" style="display:inline">الصور والفيديو</h3> <span class="hint">الصور والفيديو المصوّرة من هنا ينختم عليها التاريخ والوقت والمحافظة والحي والإحداثية</span>
     <div class="grid2" style="margin-top:8px"><label class="btn pri">📷 تصوير صورة<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>
-      <label class="btn pri">🎥 تصوير فيديو<input type="file" accept="video/*" capture="environment" id="vid" hidden></label>
+      <button type="button" class="btn pri" id="vidBtn">🎥 تصوير فيديو</button><input type="file" accept="video/*" capture="environment" id="vid" hidden>
       <label class="btn">🖼️ من الأستديو<input type="file" accept="image/*,video/*" multiple id="gal" hidden></label>
       <button type="button" class="btn" id="pasteBtn">📋 لصق صورة</button></div>
     <div class="photos" id="ph"></div>
@@ -433,6 +480,8 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     if(k==='result' && !isV){ F.result=v; renderForm(); return; }
     if(k==='leak') F.leak= v==='يوجد تسريب'; else F[k]=v; b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); });
   $('#cam').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addMedia([f],'camera'); };
+  $('#vidBtn').onclick=()=>{ if(!F.district) toast('اختر الحي أول عشان ينكتب على الفيديو',3000); if(canStampVideo()) openVideoRecorder(); else $('#vid').click(); };
+  $('#cam').onclick=e=>{ if(!F.district) toast('اختر الحي أول عشان ينكتب على الصورة',3000); };
   $('#vid').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(f) await addMedia([f],'camera'); };
   $('#gal').onchange=async e=>{ const fs=[...e.target.files]; e.target.value=''; if(fs.length) await addMedia(fs,'gallery'); };
   $('#pasteBtn').onclick=pasteFromClipboard;
@@ -603,7 +652,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.01-f8';
+const APP_VER='2027.01.01-f9';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

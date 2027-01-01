@@ -110,7 +110,7 @@ async function pHash(blob){
 }
 
 /* ===== التخزين في الجوال (يعمل بدون نت) ===== */
-const IDB={ db:null, open(){ return this.db? Promise.resolve(this.db) : new Promise((res,rej)=>{ const r=indexedDB.open('field-survey',1); r.onupgradeneeded=()=>{ const d=r.result; d.createObjectStore('recs',{keyPath:'id'}); d.createObjectStore('photos',{keyPath:'id'}); }; r.onsuccess=()=>{ this.db=r.result; res(this.db); }; r.onerror=()=>rej(r.error); }); },
+const IDB={ db:null, open(){ return this.db? Promise.resolve(this.db) : new Promise((res,rej)=>{ const r=indexedDB.open('field-survey',2); r.onupgradeneeded=()=>{ const d=r.result; ['recs','photos','keys'].forEach(n=>{ if(!d.objectStoreNames.contains(n)) d.createObjectStore(n,{keyPath:'id'}); }); }; r.onsuccess=()=>{ this.db=r.result; res(this.db); }; r.onerror=()=>rej(r.error); }); },
   async tx(store, mode, fn){ const d=await this.open(); return new Promise((res,rej)=>{ const t=d.transaction(store,mode); const st=t.objectStore(store); const out=fn(st); t.oncomplete=()=>res(out&&out.result!==undefined? out.result : out); t.onerror=()=>rej(t.error); }); },
   put(store,v){ return this.tx(store,'readwrite',s=>s.put(v)); }, del(store,k){ return this.tx(store,'readwrite',s=>s.delete(k)); },
   async all(store){ const d=await this.open(); return new Promise((res,rej)=>{ const r=d.transaction(store).objectStore(store).getAll(); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); },
@@ -123,22 +123,71 @@ function setNet(){ const on=navigator.onLine; const n=$('#net'); n.textContent=o
 addEventListener('online',()=>{ setNet(); syncAll().then(pullMine); }); addEventListener('offline',setNet);
 
 /* ===== الدخول ===== */
-function viewLogin(msg){
-  $('#app').innerHTML=`<div class="card" style="margin-top:20px"><h2>تسجيل الدخول</h2><p class="hint">بنفس حسابك في منصة المبادرات والمعاينات. الحساب الجديد يحتاج موافقة مدير المبادرة.</p>
-    <label class="f">البريد الإلكتروني<input class="in" id="lE" type="email" autocomplete="username" dir="ltr"></label>
-    <label class="f">كلمة المرور<input class="in" id="lP" type="password" autocomplete="current-password" dir="ltr"></label>
-    ${msg?`<div class="err">${esc(msg)}</div>`:''}
-    <button class="btn pri big" id="lGo">دخول</button>
-    <details style="margin-top:14px"><summary class="hint" style="cursor:pointer">ما عندك حساب؟ طلب حساب جديد</summary>
-      <label class="f" style="margin-top:10px">الاسم الكامل<input class="in" id="rN"></label>
-      <label class="f">البريد الإلكتروني<input class="in" id="rE" type="email" dir="ltr"></label>
-      <label class="f">كلمة المرور (8 أحرف على الأقل)<input class="in" id="rP" type="password" dir="ltr"></label>
-      <label class="f">الجهة<select class="in" id="rR"><option value="inspector">مراقب ميداني — شركة المياه الوطنية</option><option value="contractor">مراقب المقاول</option></select></label>
-      <button class="btn big" id="rGo">إرسال طلب الحساب</button></details></div>`;
-  $('#lGo').onclick=async()=>{ const b=$('#lGo'); b.disabled=true; const {error}=await sb.auth.signInWithPassword({email:$('#lE').value.trim(), password:$('#lP').value}); b.disabled=false; if(error) return viewLogin('البريد أو كلمة المرور غير صحيحة'); boot(); };
-  $('#rGo').onclick=async()=>{ const n=$('#rN').value.trim(), e=$('#rE').value.trim(), p=$('#rP').value; if(!n||!e||p.length<8) return toast('أكمل الاسم والبريد وكلمة مرور 8 أحرف');
-    const {error}=await sb.auth.signUp({email:e, password:p, options:{data:{full_name:n, requested_role:$('#rR').value}}}); if(error) return toast('تعذر الإرسال: '+error.message,5000);
-    await sb.auth.signOut(); viewLogin('تم إرسال طلبك. بيتفعّل حسابك بعد موافقة مدير المبادرة.'); };
+/* ===== الدخول بالبصمة (Face ID / بصمة الإصبع) =====
+   بيانات الدخول تُحفظ مشفّرة في الجوال بمفتاح لا يمكن استخراجه، ولا تُفك إلا بعد تحقق الجهاز من الوجه أو الإصبع. */
+const BIO={ key:'fs_bio',
+  get(){ return lsGet(this.key,null); },
+  async supported(){ try{ return !!(window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }catch(e){ return false; } },
+  rnd(n){ return crypto.getRandomValues(new Uint8Array(n)); },
+  b64(u){ return btoa(String.fromCharCode(...new Uint8Array(u))); }, unb64(s){ return Uint8Array.from(atob(s),c=>c.charCodeAt(0)); },
+  async aes(){ const d=await IDB.open(); if(!d.objectStoreNames.contains('keys')) return null; return await new Promise(r=>{ const q=d.transaction('keys').objectStore('keys').get('bio'); q.onsuccess=()=>r(q.result&&q.result.k); q.onerror=()=>r(null); }); },
+  async enable(email, password){
+    const cred=await navigator.credentials.create({publicKey:{ challenge:this.rnd(32), rp:{name:'الرصد الميداني'}, user:{id:this.rnd(16), name:email, displayName:(S.member&&S.member.full_name)||email},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}], authenticatorSelection:{authenticatorAttachment:'platform', userVerification:'required', residentKey:'preferred'}, timeout:60000, attestation:'none' }});
+    const k=await crypto.subtle.generateKey({name:'AES-GCM',length:256}, false, ['encrypt','decrypt']);
+    const d=await IDB.open(); await new Promise((r,j)=>{ const t=d.transaction('keys','readwrite'); t.objectStore('keys').put({id:'bio',k}); t.oncomplete=r; t.onerror=()=>j(t.error); });
+    const iv=this.rnd(12); const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv}, k, new TextEncoder().encode(JSON.stringify({email,password})));
+    lsSet(this.key,{email, cid:this.b64(cred.rawId), iv:this.b64(iv), ct:this.b64(ct), at:Date.now()}); },
+  async unlock(){ const b=this.get(); if(!b) throw new Error('none');
+    await navigator.credentials.get({publicKey:{ challenge:this.rnd(32), allowCredentials:[{type:'public-key', id:this.unb64(b.cid)}], userVerification:'required', timeout:60000 }});
+    const k=await this.aes(); if(!k) throw new Error('nokey');
+    const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:this.unb64(b.iv)}, k, this.unb64(b.ct)); return JSON.parse(new TextDecoder().decode(pt)); },
+  off(){ try{ localStorage.removeItem(this.key); }catch(e){} }
+};
+async function bioLogin(){ const b=$('#bioGo'); if(b){ b.disabled=true; b.textContent='جاري التحقق…'; }
+  try{ const c=await BIO.unlock(); const {error}=await sb.auth.signInWithPassword({email:c.email, password:c.password});
+    if(error){ BIO.off(); return viewLogin('تغيّرت كلمة المرور. ادخل بالبريد وكلمة المرور، وفعّل البصمة من جديد'); }
+    boot(); }
+  catch(e){ if(b){ b.disabled=false; b.innerHTML='👤 الدخول ببصمة الوجه أو الإصبع'; } if(e.message==='nokey'){ BIO.off(); viewLogin('ادخل بكلمة المرور مرة، وفعّل البصمة من جديد'); } else if(e.name!=='NotAllowedError') toast('تعذر التحقق بالبصمة، ادخل بكلمة المرور',4000); } }
+function viewBioOffer(email, password){
+  $('#app').innerHTML=`<div class="card" style="margin-top:20px;text-align:center"><div style="font-size:54px">👤</div><h2>الدخول بالبصمة</h2>
+    <p class="hint">تبي تدخل المرة الجاية ببصمة الوجه أو الإصبع بدل كتابة كلمة المرور؟</p>
+    <button class="btn pri big" id="bioOn">تفعيل البصمة</button><button class="btn big" id="bioLater" style="margin-top:8px">لاحقاً</button></div>`;
+  $('#bioOn').onclick=async()=>{ try{ await BIO.enable(email,password); toast('تم تفعيل الدخول بالبصمة ✓'); }catch(e){ if(e.name!=='NotAllowedError') toast('تعذر تفعيل البصمة على هذا الجوال',4000); } lsSet('fs_bio_asked',1); boot(); };
+  $('#bioLater').onclick=()=>{ lsSet('fs_bio_asked',1); boot(); }; }
+
+function viewLogin(msg, tab){ tab=tab||'in'; const bio=BIO.get();
+  $('#app').innerHTML=`<div class="card" style="margin-top:16px">
+    <div class="seg" style="margin-bottom:14px"><button type="button" id="tIn" class="${tab==='in'?'on':''}">تسجيل الدخول</button><button type="button" id="tUp" class="${tab==='up'?'on':''}">طلب حساب جديد</button></div>
+    ${tab==='in'? `
+      ${bio? `<button class="btn pri big" id="bioGo" style="margin-bottom:10px">👤 الدخول ببصمة الوجه أو الإصبع</button><div class="hint" style="text-align:center;margin-bottom:10px">${esc(bio.email)} · أو ادخل بكلمة المرور</div>`:''}
+      <label class="f">البريد الإلكتروني<input class="in" id="lE" type="email" autocomplete="username" dir="ltr" value="${esc(bio?bio.email:(lsGet('fs_last_email','')||''))}"></label>
+      <label class="f">كلمة المرور<input class="in" id="lP" type="password" autocomplete="current-password" dir="ltr"></label>
+      ${msg?`<div class="err">${esc(msg)}</div>`:''}
+      <button class="btn ${bio?'':'pri'} big" id="lGo">دخول</button>` : `
+      <p class="hint" style="margin-top:0">للمراقبين الميدانيين (الشركة والمقاول). بعد الإرسال يراجع مدير المبادرة طلبك ويفعّل حسابك.</p>
+      <label class="f"><span class="req">الاسم الكامل</span><input class="in" id="rN" autocomplete="name"></label>
+      <label class="f"><span class="req">الجهة</span><select class="in" id="rR"><option value="inspector">مراقب ميداني — شركة المياه الوطنية</option><option value="contractor">مراقب المقاول</option></select></label>
+      <label class="f"><span class="req">البريد الإلكتروني</span><input class="in" id="rE" type="email" autocomplete="username" dir="ltr"></label>
+      <label class="f"><span class="req">كلمة المرور (8 أحرف على الأقل)</span><input class="in" id="rP" type="password" autocomplete="new-password" dir="ltr"></label>
+      ${msg?`<div class="err">${esc(msg)}</div>`:''}
+      <button class="btn pri big" id="rGo">إرسال طلب الحساب</button>`}</div>`;
+  $('#tIn').onclick=()=>viewLogin('', 'in'); $('#tUp').onclick=()=>viewLogin('', 'up');
+  if($('#bioGo')) $('#bioGo').onclick=bioLogin;
+  if($('#lGo')) $('#lGo').onclick=async()=>{ const b=$('#lGo'); const email=$('#lE').value.trim(), password=$('#lP').value; if(!email||!password) return toast('اكتب البريد وكلمة المرور');
+    b.disabled=true; const {error}=await sb.auth.signInWithPassword({email, password}); b.disabled=false; if(error) return viewLogin('البريد أو كلمة المرور غير صحيحة');
+    lsSet('fs_last_email',email);
+    const cur=BIO.get(); if((!cur || cur.email!==email) && await BIO.supported() && !lsGet('fs_bio_asked_'+email,0)){ lsSet('fs_bio_asked_'+email,1); return viewBioOffer(email,password); }
+    boot(); };
+  if($('#rGo')) $('#rGo').onclick=async()=>{ const n=$('#rN').value.trim(), e=$('#rE').value.trim(), p=$('#rP').value;
+    if(!n||!e||p.length<8) return toast('أكمل الاسم والبريد وكلمة مرور 8 أحرف');
+    const b=$('#rGo'); b.disabled=true; b.textContent='جاري الإرسال…';
+    const {error}=await sb.auth.signUp({email:e, password:p, options:{data:{full_name:n, requested_role:$('#rR').value}}});
+    b.disabled=false; b.textContent='إرسال طلب الحساب';
+    if(error) return toast(/registered|exists/i.test(error.message)? 'هذا البريد مسجل من قبل. ادخل من «تسجيل الدخول»' : 'تعذر الإرسال: '+error.message,5000);
+    await sb.auth.signOut(); lsSet('fs_last_email',e);
+    $('#app').innerHTML=`<div class="card" style="margin-top:20px;text-align:center"><div style="font-size:54px">✅</div><h2>تم إرسال طلبك</h2><p>بيراجع مدير المبادرة طلبك ويفعّل حسابك، وبعدها تدخل بالبريد وكلمة المرور.</p><p class="hint">إذا وصلك إيميل تأكيد، افتحه واضغط الرابط اللي فيه.</p><button class="btn pri big" id="toIn">رجوع لتسجيل الدخول</button></div>`;
+    $('#toIn').onclick=()=>viewLogin('', 'in'); };
 }
 async function boot(){
   setNet();
@@ -158,14 +207,19 @@ async function viewHome(){
   stopGps();
   const recs=(await IDB.all('recs')).filter(r=>r.owner===S.user.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
   const td=recs.filter(r=>r.visit_date===today()), pend=recs.filter(r=>r.status!=='sent');
-  $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
+  $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="bioT" style="padding:8px 12px" hidden></button><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
     <div class="kpis"><div><b>${td.length}</b><small>رصدات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
     ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
     <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
       <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
     <div class="foot"><button class="btn pri big" id="newRec">＋ رصدة جديدة</button></div>`;
   $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
-  $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm(); if($('#syncNow')) $('#syncNow').onclick=()=>syncAll(true);
+  $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm();
+  BIO.supported().then(ok=>{ const t=$('#bioT'); if(!t||!ok) return; const on=BIO.get()&&BIO.get().email===S.user.email; t.hidden=false; t.textContent=on?'👤 البصمة ✓':'👤 البصمة';
+    t.onclick=async()=>{ if(on){ if(confirm('إيقاف الدخول بالبصمة على هذا الجوال؟')){ BIO.off(); toast('تم إيقاف البصمة'); viewHome(); } return; }
+      const pw=prompt('لتفعيل البصمة اكتب كلمة المرور مرة وحدة:'); if(!pw) return;
+      const {error}=await sb.auth.signInWithPassword({email:S.user.email, password:pw}); if(error) return toast('كلمة المرور غير صحيحة');
+      try{ await BIO.enable(S.user.email,pw); toast('تم تفعيل الدخول بالبصمة ✓'); viewHome(); }catch(e){ if(e.name!=='NotAllowedError') toast('تعذر تفعيل البصمة على هذا الجوال',4000); } }; }); if($('#syncNow')) $('#syncNow').onclick=()=>syncAll(true);
 }
 
 /* ===== جلب رصداتي من المنصة (لو انمسح التطبيق أو تغيّر الجوال) ===== */
@@ -450,7 +504,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2026.12.31-f8';
+const APP_VER='2027.01.01-f1';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

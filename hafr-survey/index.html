@@ -2232,7 +2232,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2026.12.31-8';
+const APP_VER='2027.01.01-1';
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };
@@ -4677,7 +4677,7 @@ async function renderSettings(){
     <td>${m.approved?`<button class="btn sm" data-mapp="${m.id}" data-v="0">إيقاف</button>`:`<button class="btn sm pri" data-mapp="${m.id}" data-v="1">موافقة</button>`}</td></tr>`).join('')}</tbody></table></div>`;
   $$('[data-mrole]').forEach(s=>s.onchange=async()=>{ S.fieldMembers=null; const {error}=await sb.from('survey_members').update({role:s.value}).eq('id',s.dataset.mrole); toast(error?error.message:'تم تحديث الصلاحية'); });
   $$('[data-mup]').forEach(c=>c.onchange=async()=>{ const {error}=await sb.from('survey_members').update({can_upload:c.checked}).eq('id',c.dataset.mup); toast(error? (/can_upload/.test(error.message)?'شغّل أمر إضافة صلاحية الملف الشامل في Supabase أولاً':error.message) : (c.checked?'تم منح صلاحية رفع الملف الشامل':'تم سحب صلاحية رفع الملف الشامل')); });
-  $$('[data-mapp]').forEach(b=>b.onclick=async()=>{ S.fieldMembers=null; const {error}=await sb.from('survey_members').update({approved:b.dataset.v==='1'}).eq('id',b.dataset.mapp); toast(error?error.message:'تم'); renderSettings(); });
+  $$('[data-mapp]').forEach(b=>b.onclick=async()=>{ S.fieldMembers=null; setTimeout(checkPendingMembers,800); const {error}=await sb.from('survey_members').update({approved:b.dataset.v==='1'}).eq('id',b.dataset.mapp); toast(error?error.message:'تم'); renderSettings(); });
 }
 $('#localRole').onchange = e=>{ S.role=e.target.value; lsSet('hs_role', S.role); applyRole(); show(S.tab); };
 $('#wipeLocal').onclick = async()=>{ if(!confirm('مسح كل البيانات التجريبية من هذا الجهاز؟')) return; for(const s of ['sites','visits','media','daily','districts','comp']) await IDB.clear(s); await DB.loadAll(); buildSiteIdx(); render(); toast('تم المسح'); };
@@ -4718,7 +4718,17 @@ async function afterLogin(){
   S.user=user; S.role=m.role; S.userName=m.full_name||user.email; S.canUpload=!!m.can_upload;
   $('#logoutBtn').hidden=false;
   await startApp();
+  checkPendingMembers();
 }
+/* تنبيه مدير المبادرة بطلبات الحسابات الجديدة (ومنها مراقبو الرصد الميداني) */
+async function checkPendingMembers(){ if(MODE!=='cloud' || S.role!=='admin') return;
+  try{ const {data}=await sb.from('survey_members').select('id,role').eq('approved',false); const n=(data||[]).length; const f=(data||[]).filter(m=>FIELD_ROLES.includes(m.role)).length;
+    const chip=$('#roleChip'); if(chip){ let b=chip.querySelector('.pendB'); if(n){ if(!b){ b=document.createElement('span'); b.className='pendB'; b.style.cssText='background:#d93025;color:#fff;border-radius:999px;padding:0 7px;margin-inline-start:6px;font-size:12px;font-weight:700'; chip.appendChild(b); } b.textContent=n; } else if(b) b.remove(); }
+    if(n && !sessionStorage.getItem('pendShown')){ sessionStorage.setItem('pendShown','1');
+      const bar=document.createElement('div'); bar.style.cssText='position:fixed;top:calc(env(safe-area-inset-top) + 64px);left:12px;right:12px;z-index:80;background:#fff4e0;border:1px solid #f0c36d;color:#7a4b00;border-radius:14px;padding:12px 14px;box-shadow:0 6px 20px rgba(0,0,0,.15);display:flex;gap:10px;align-items:center;font-weight:600';
+      bar.innerHTML=`<span style="flex:1">فيه ${n} طلب حساب جديد بانتظار موافقتك${f?` (منها ${f} مراقب ميداني)`:''}</span><button class="btn sm pri" id="pendGo">مراجعة</button><button class="btn sm" id="pendX">×</button>`;
+      document.body.appendChild(bar); $('#pendX').onclick=()=>bar.remove(); $('#pendGo').onclick=()=>{ bar.remove(); show('settings'); setTimeout(()=>{ const m=$('#members'); if(m) m.scrollIntoView({behavior:'smooth'}); },400); }; setTimeout(()=>bar.remove(),20000); }
+  }catch(_){} }
 function showLogin(){ $('#v-login').hidden=false; $('#tabs').hidden=true; ['dash','req','add','list','reports','comp','settings'].forEach(t=>$('#v-'+t).hidden=true); }
 
 async function startApp(){

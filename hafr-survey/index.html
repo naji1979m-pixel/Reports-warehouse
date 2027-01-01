@@ -2247,7 +2247,7 @@ async function tusUpload(path, blob, contentType, o){ o=o||{};
     if(!r.ok) throw new Error('tus create '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120));
     url=r.headers.get('Location'); if(!url) throw new Error('tus: no Location'); if(!/^https?:/.test(url)) url=new URL(url, base).href; off=0; if(o.saveUrl) await o.saveUrl(url); }
   while(off<blob.size){ const end=Math.min(off+TUS_CHUNK, blob.size); let tries=0, r;
-    for(;;){ try{ r=await fetch(url,{method:'PATCH', headers:{...(await hdr()), 'Upload-Offset':String(off), 'Content-Type':'application/offset+octet-stream'}, body:blob.slice(off,end)}); }catch(e){ r=null; }
+    for(;;){ try{ r=await fetch(url,{method:'PATCH', headers:{...(await hdr()), 'Upload-Offset':String(off), 'Content-Type':'application/offset+octet-stream'}, body:await blob.slice(off,end).arrayBuffer()}); }catch(e){ r=null; }
       if(r && (r.status===204||r.ok)) break;
       if(r && r.status===409){ const h=await fetch(url,{method:'HEAD', headers:await hdr()}); off=+(h.headers.get('Upload-Offset')||off); break; }
       if(r && r.status===413) throw new Error('413 too large');

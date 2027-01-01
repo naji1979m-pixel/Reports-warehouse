@@ -198,7 +198,7 @@ async function boot(){
   let m=lsGet('fs_member_'+S.user.id,null);
   if(navigator.onLine){ const {data}=await sb.from('survey_members').select('full_name,role,approved').eq('id',S.user.id).maybeSingle(); if(data){ m=data; lsSet('fs_member_'+S.user.id, m); } }
   if(!m || !m.approved){ $('#app').innerHTML=`<div class="card" style="margin-top:20px"><h2>بانتظار الموافقة</h2><p>حسابك (${esc(S.user.email)}) بانتظار موافقة مدير المبادرة.</p><button class="btn" id="out">خروج</button></div>`; $('#out').onclick=logout; return; }
-  S.member=m; viewHome(); syncAll().then(pullMine);
+  S.member=m; viewHome(); syncAll().then(pullMine); cleanupLocal();
 }
 async function logout(){ const p=(await IDB.all('recs')).filter(r=>r.status!=='sent'); if(p.length && !confirm(`فيه ${p.length} رصدة ما انرسلت. الخروج ما يحذفها، بس ما بتنرسل لين تدخل مرة ثانية. متأكد؟`)) return; await sb.auth.signOut(); viewLogin(); }
 
@@ -272,9 +272,11 @@ async function viewRec(id){
       /* المرفقات انرفعت وانمسحت من الجوال: نجيب الصور من المنصة أول، وبعدها يضغط مرة ثانية */
       if(!navigator.onLine) return shareRec(r, []);
       const b=$('#shWa'); b.disabled=true; b.textContent='جاري تجهيز الصور…'; const out=[];
-      try{ for(const pid of r.photos){ const path=(r.paths&&r.paths[pid])||`${r.id}/${pid}.jpg`; if(/\.(mov|mp4|m4v|3gp|webm)$/i.test(path)) continue;
-          const {data}=await sb.storage.from(CONFIG.BUCKET).download(path); if(data) out.push({blob:data, kind:'image', ext:'jpg', mime:'image/jpeg'}); } }catch(e){}
-      prepared=out; b.disabled=false; b.textContent=`📤 جاهز (${out.length} صورة) — اضغط للمشاركة`; }; }
+      let nI=0, nV=0;
+      try{ for(const pid of r.photos){ const path=(r.paths&&r.paths[pid])||`${r.id}/${pid}.jpg`; const ext=(path.split('.').pop()||'jpg').toLowerCase(); const isV=/^(mov|mp4|m4v|3gp|webm)$/.test(ext);
+          b.textContent=`جاري تجهيز ${isV?'الفيديو':'الصور'}… (${nI+nV+1} من ${r.photos.length})`;
+          const {data}=await sb.storage.from(CONFIG.BUCKET).download(path); if(data){ out.push({blob:data, kind:isV?'video':'image', ext, mime:isV?(ext==='mov'?'video/quicktime':'video/mp4'):'image/jpeg'}); isV?nV++:nI++; } } }catch(e){}
+      prepared=out; b.disabled=false; b.textContent=`📤 جاهز (${nI} صورة${nV?' + '+nV+' فيديو':''}) — اضغط للمشاركة`; }; }
   const rmAtt=async ids=>{ const need=r.rec_kind==='مخالفة'?2:1; const left=r.photos.filter(x=>!ids.includes(x)).length;
     if(left<need && !confirm(`بيبقى ${left} مرفق فقط، و${r.rec_kind==='مخالفة'?'المخالفة تحتاج مرفقين':'الرصدة تحتاج مرفق واحد'}. تكمل الحذف؟`)) return;
     for(const id of ids){ await IDB.del('photos',id).catch(()=>{}); }
@@ -545,6 +547,8 @@ async function tusUpload(path, blob, contentType, o){ o=o||{};
 async function uploadAny(path, blob, contentType, o){ if(blob.size<=TUS_CHUNK){ const buf=await blob.arrayBuffer(); if(!buf.byteLength) throw new Error('EMPTY_FILE'); const up=await sb.storage.from(CONFIG.BUCKET).upload(path, new Blob([buf],{type:contentType}), {contentType, upsert:true}); if(up.error) throw up.error; return up; }
   return tusUpload(path, blob, contentType, o); }
 
+const KEEP_DAYS=7;
+async function cleanupLocal(){ try{ const now=Date.now(); for(const r of await IDB.all('recs')){ if(r.status==='sent' && r.keep_until && r.keep_until<now && !r.cleaned){ for(const pid of r.photos) await IDB.del('photos',pid).catch(()=>{}); r.cleaned=true; await IDB.put('recs',r); } } }catch(e){} }
 /* ===== الإرسال للمنصة ===== */
 async function sendOne(r){
   const row={ id:r.id, visit_date:r.visit_date, governorate:r.governorate, district:r.district, contractor: r.role==='contractor'? r.owner_name : null,
@@ -586,7 +590,7 @@ async function sendOne(r){
   const br=(r.broken||[]).filter(x=>r.photos.includes(x) && !(r.sentPhotos||[]).includes(x));
   if(br.length){ const e=new Error(`BROKEN ${br.length}`); e.stage='files'; throw e; }
   r.status='sent'; r.err=null; r.err_raw=null; r.prog=null; r.sent_at=new Date().toISOString(); await IDB.put('recs',r);
-  for(const pid of r.photos) await IDB.del('photos',pid).catch(()=>{});  /* تفريغ مساحة الجوال بعد الإرسال */
+  r.keep_until=Date.now()+KEEP_DAYS*864e5; await IDB.put('recs',r);  /* نسخة المرفقات تبقى في الجوال 7 أيام للعرض والمشاركة، بعدها تنحذف */
 }
 async function syncAll(manual){
   if(S.syncing || !navigator.onLine || !sb || !S.user) return; S.syncing=true; let ok=0, bad=0;
@@ -599,7 +603,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.01-f7';
+const APP_VER='2027.01.01-f8';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

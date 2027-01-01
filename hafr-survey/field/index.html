@@ -321,8 +321,8 @@ async function stampPhoto(file, label){
 function viewForm(){
   const last=lsGet('fs_last',{});
   S.form={ id:uid(), rec_kind:'معاينة', governorate:last.governorate||'حفر الباطن', district:last.district||'', result:'', leak:null, valve:'', meter_condition:'', prop_type:'', prop_state:'', viol:{known:'غير معلوم'} };
-  S.form.loc_mode='📡 تلقائي'; S.form.loc_src='gps';
-  S.photos=[]; startGps(); renderForm(); }
+  S.form.loc_mode=''; S.form.loc_src='';
+  S.photos=[]; stopGps(); S.gps=null; renderForm(); }
 /* ===== الموقع: لصق إحداثية أو رابط قوقل ماب، أو اختيار من الخريطة ===== */
 const inKSA=(a,b)=>a>=16&&a<=33&&b>=34&&b<=56;
 function parseLoc(t){ if(!t) return null;
@@ -365,7 +365,7 @@ async function openMapPicker(){ const F=S.form;
   const setPt=ll=>{ pick={lat:+ll.lat.toFixed(7), lng:+ll.lng.toFixed(7)}; if(mk) mk.setLatLng(ll); else mk=L.marker(ll,{draggable:true}).addTo(map).on('dragend',e=>setPt(e.target.getLatLng())); $('#mpXY').textContent=`${pick.lat.toFixed(6)}, ${pick.lng.toFixed(6)}`; $('#mpOk').disabled=false; };
   if(F.mlat) setPt({lat:F.mlat,lng:F.mlng});
   map.on('click',e=>setPt(e.latlng));
-  $('#mpMe').onclick=()=>{ const g=S.gps&&!S.gps.err? S.gps : null; if(!g) return toast('الموقع الحالي ما تحدد بعد'); map.setView([g.lat,g.lng],18); setPt({lat:g.lat,lng:g.lng}); };
+  $('#mpMe').onclick=()=>{ const g=S.gps&&!S.gps.err? S.gps : null; if(!g){ if(S.watch==null) startGps(); return toast('جاري تحديد موقعك… اضغط مرة ثانية بعد ثواني',3500); } map.setView([g.lat,g.lng],18); setPt({lat:g.lat,lng:g.lng}); };
   const close=()=>{ map.remove(); ov.remove(); };
   $('#mpClose').onclick=close;
   $('#mpOk').onclick=()=>{ if(!pick) return; if(!inKSA(pick.lat,pick.lng)) return toast('الموقع خارج المملكة'); F.mlat=pick.lat; F.mlng=pick.lng; F.loc_src='map'; lsSet('fs_map_c',[pick.lat,pick.lng]); close(); renderForm(); };
@@ -374,8 +374,8 @@ function seg(name, opts, cur, cls=''){ return `<div class="seg ${cls}" data-seg=
 function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">معاملة جديدة</h2></div>
   <div class="card"><div class="hint req" style="margin-bottom:6px">نوع الرصدة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
-    <div class="hint req" style="margin-bottom:6px">الموقع</div>${seg('loc_mode',['📡 تلقائي','📋 لصق','🗺️ الخريطة'],F.loc_mode)}
-    ${F.loc_mode==='📡 تلقائي'? `<div class="gps" id="gps"></div>` : F.loc_mode==='📋 لصق'? `
+    <div class="hint req" style="margin-bottom:6px">الموقع</div>${seg('loc_mode',['📡 موقعي الحالي','📋 لصق','🗺️ الخريطة'],F.loc_mode)}
+    ${!F.loc_mode? `<div class="hint">الموقع ما يتحدد إلا لما تختار: «موقعي الحالي» من GPS الجوال، أو «لصق» إحداثية، أو «الخريطة».</div>` : F.loc_mode==='📡 موقعي الحالي'? `<div class="gps" id="gps"></div>` : F.loc_mode==='📋 لصق'? `
       <div style="display:flex;gap:6px"><input class="in" id="locIn" dir="ltr" placeholder="رابط قوقل ماب أو 28.4321, 45.9701" value="${esc(F.loc_raw||'')}"><button type="button" class="btn" id="locPaste" style="white-space:nowrap">📋 لصق</button></div>
       <div id="locOut" style="margin-top:8px"></div>
       <div class="hint" style="margin-top:6px">في قوقل ماب: اضغط مطولاً على المكان ← تطلع الإحداثية فوق ← انسخها والصقها هنا. <a href="https://www.google.com/maps/@${S.gps&&!S.gps.err?S.gps.lat+','+S.gps.lng:'28.4328,45.9708'},17z" target="_blank" rel="noopener">فتح قوقل ماب</a></div>` : `
@@ -425,7 +425,7 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
     b.classList.toggle('on',i<0); b.textContent=(i<0?'✓ ':'')+v; });
   $$('[data-v2]').forEach(el=>el.oninput=el.onchange=()=>{ F.viol[el.dataset.v2]=el.value; if(el.dataset.v2==='type') renderForm(); });
   $$('[data-seg] button').forEach(b=>b.onclick=()=>{ const k=b.parentNode.dataset.seg, v=b.dataset.v;
-    if(k==='loc_mode'){ F.loc_mode=v; if(v==='📡 تلقائي'){ F.mlat=F.mlng=null; F.loc_src='gps'; } else if(v==='🗺️ الخريطة' && F.loc_src!=='map'){ F.mlat=F.mlng=null; } renderForm(); return; }
+    if(k==='loc_mode'){ F.loc_mode=v; if(v==='📡 موقعي الحالي'){ F.mlat=F.mlng=null; F.loc_src='gps'; if(S.watch==null) startGps(); } else { stopGps(); if(v==='🗺️ الخريطة' && F.loc_src!=='map'){ F.mlat=F.mlng=null; } } renderForm(); return; }
     if(k==='rec_kind'){ F.rec_kind=v; if(v==='مخالفة' && !F.result) F.result=R_BAD; renderForm(); return; }
     if(k==='known'){ F.viol.known=v; renderForm(); return; }
     if(k==='result' && !isV){ F.result=v; renderForm(); return; }
@@ -456,7 +456,8 @@ async function pasteFromClipboard(){
 document.addEventListener('paste',e=>{ if(!$('#ph')) return; const fs=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/')); if(fs.length){ e.preventDefault(); addMedia(fs,'paste'); } });
 function paintPhotos(){ const el=$('#ph'); if(!el) return; el.innerHTML=S.photos.map((p,i)=>`<div>${p.kind==='video'?`<video src="${p.url}" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;bottom:4px;inset-inline-end:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px">🎥 فيديو</span>`:`<img src="${p.url}" alt="">`}<button type="button" data-rm="${i}">×</button></div>`).join(''); el.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ S.photos.splice(+b.dataset.rm,1); paintPhotos(); }); }
 function validate(F){ const e=[]; const g=S.gps;
-  if(F.loc_mode!=='📡 تلقائي'){ if(!F.mlat) e.push(F.loc_mode==='📋 لصق'?'الصق إحداثية صحيحة أو رابط قوقل ماب':'اختر الموقع من الخريطة'); }
+  if(!F.loc_mode) e.push('حدد الموقع: «موقعي الحالي» أو «لصق» أو «الخريطة»');
+  else if(F.loc_mode!=='📡 موقعي الحالي'){ if(!F.mlat) e.push(F.loc_mode==='📋 لصق'?'الصق إحداثية صحيحة أو رابط قوقل ماب':'اختر الموقع من الخريطة'); }
   else if(!g || g.err) e.push('ما تحدد الموقع. انتظر الـGPS، أو اختر «لصق» أو «الخريطة»'); else if(g.acc>100) e.push(`دقة الموقع ضعيفة (±${Math.round(g.acc)} م). اطلع لمكان مكشوف، أو حدد الموقع من «الخريطة»`);
   if(!F.district) e.push('اختر الحي'); if(!F.result) e.push('اختر نتيجة الكشف');
   if(!digits(F.hesr_no) && !digits(F.meter_no) && !digits(F.account_no) && F.rec_kind==='معاينة') e.push('أدخل رقم الحصر أو العداد أو الحساب');
@@ -473,7 +474,7 @@ async function saveRec(){ const F=S.form; const errs=validate(F);
   const vno=(F.viol_no||'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).toUpperCase();
   const rec={ id:F.id, owner:S.user.id, owner_name:S.member.full_name||S.user.email, role:S.member.role, status:'pending', created_at:new Date().toISOString(), visit_date:today(),
     rec_kind:F.rec_kind, governorate:F.governorate, district:F.district, hesr_no:digits(F.hesr_no), meter_no:digits(F.meter_no), account_no:digits(F.account_no), meter_reading:digits(F.meter_reading),
-    ...(F.loc_mode!=='📡 تلقائي'? {lat:F.mlat, lng:F.mlng, gps_acc:null, loc_src:F.loc_src} : {lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), loc_src:'gps'}), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
+    ...(F.loc_mode!=='📡 موقعي الحالي'? {lat:F.mlat, lng:F.mlng, gps_acc:null, loc_src:F.loc_src} : {lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), loc_src:'gps'}), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
     notes:[vno?`رقم المخالفة: ${vno}`:'', vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '), viol_no:vno,
     viol: F.rec_kind==='مخالفة'? {...v, type:vtype, action:(v.actions||[]).join('، '), no:vno||undefined} : (vno? {no:vno} : null), photos:S.photos.map(p=>p.id), paths:Object.fromEntries(S.photos.map(p=>[p.id,`${F.id}/${p.id}.${p.ext||'jpg'}`])) };
   try{ for(const p of S.photos) await IDB.put('photos',{id:p.id, rec:rec.id, blob:p.blob, kind:p.kind||'image', ext:p.ext||'jpg', mime:p.mime||'image/jpeg', src:p.src, at:p.at, gps:p.gps}); await IDB.put('recs',rec); }
@@ -593,7 +594,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.01-f5';
+const APP_VER='2027.01.01-f6';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

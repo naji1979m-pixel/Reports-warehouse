@@ -212,7 +212,7 @@ async function viewHome(){
     ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
     <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
       <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
-    <div class="foot"><button class="btn pri big" id="newRec">＋ رصدة جديدة</button></div>`;
+    <div class="foot"><button class="btn pri big" id="newRec">＋ معاملة جديدة</button></div>`;
   $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
   $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm();
   BIO.supported().then(ok=>{ const t=$('#bioT'); if(!t||!ok) return; const on=BIO.get()&&BIO.get().email===S.user.email; t.hidden=false; t.textContent=on?'👤 البصمة ✓':'👤 البصمة';
@@ -360,7 +360,7 @@ async function openMapPicker(){ const F=S.form;
   setTimeout(()=>map.invalidateSize(),200); }
 function seg(name, opts, cur, cls=''){ return `<div class="seg ${cls}" data-seg="${name}">${opts.map(o=>`<button type="button" data-v="${esc(o)}" class="${cur===o?'on':''}">${esc(o)}</button>`).join('')}</div>`; }
 function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
-  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">رصدة جديدة</h2></div>
+  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">معاملة جديدة</h2></div>
   <div class="card"><div class="hint req" style="margin-bottom:6px">نوع الرصدة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
     <div class="hint req" style="margin-bottom:6px">الموقع</div>${seg('loc_mode',['📡 تلقائي','📋 لصق','🗺️ الخريطة'],F.loc_mode)}
     ${F.loc_mode==='📡 تلقائي'? `<div class="gps" id="gps"></div>` : F.loc_mode==='📋 لصق'? `
@@ -515,7 +515,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.01-f2';
+const APP_VER='2027.01.01-f3';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

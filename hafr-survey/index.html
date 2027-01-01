@@ -941,7 +941,7 @@ const DB = {
       m.path = `${visitId}/${m.id}.${ext}`;
       const t = isVideo? null : (file._tile!==undefined? file._tile : await makeTile(file));
       const [up] = await Promise.all([
-        sb.storage.from(CONFIG.BUCKET).upload(m.path, file, {contentType:file.type||undefined, upsert:false}),
+        uploadAny(m.path, file, file.type||undefined).then(()=>({error:null}), e=>({error:e})),
         t? sb.storage.from(CONFIG.BUCKET).upload(thumbPath(m), t, {contentType:'image/jpeg', upsert:true}) : null ]);
       if(up.error) throw up.error;
       if(t) m.phash = file._ph!==undefined? file._ph : await pHash(t);
@@ -2232,7 +2232,33 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2027.01.01-1';
+const APP_VER='2027.01.01-2';
+/* ===== رفع الملفات الكبيرة على دفعات (TUS) — يكمل من حيث توقف لو انقطع النت ===== */
+const TUS_CHUNK=6*1024*1024;
+async function tusUpload(path, blob, contentType, o){ o=o||{};
+  const base=CONFIG.SUPABASE_URL.replace(/\/$/,'')+'/storage/v1/upload/resumable';
+  const hdr=async()=>{ const {data:{session}}=await sb.auth.getSession(); if(!session) throw new Error('JWT: no session'); return {authorization:'Bearer '+session.access_token, apikey:CONFIG.SUPABASE_ANON_KEY, 'Tus-Resumable':'1.0.0'}; };
+  const b64=t=>btoa(unescape(encodeURIComponent(t)));
+  let url=o.resumeUrl||null, off=0;
+  if(url){ try{ const r=await fetch(url,{method:'HEAD', headers:await hdr()}); if(r.ok){ off=+(r.headers.get('Upload-Offset')||0); } else url=null; }catch(e){ url=null; } }
+  if(!url){ const r=await fetch(base,{method:'POST', headers:{...(await hdr()), 'x-upsert':'true', 'Upload-Length':String(blob.size),
+      'Upload-Metadata':['bucketName '+b64(CONFIG.BUCKET),'objectName '+b64(path),'contentType '+b64(contentType||'application/octet-stream'),'cacheControl '+b64('3600')].join(',')}});
+    if(r.status===413) throw new Error('413 too large');
+    if(!r.ok) throw new Error('tus create '+r.status+' '+(await r.text().catch(()=>'')).slice(0,120));
+    url=r.headers.get('Location'); if(!url) throw new Error('tus: no Location'); if(!/^https?:/.test(url)) url=new URL(url, base).href; off=0; if(o.saveUrl) await o.saveUrl(url); }
+  while(off<blob.size){ const end=Math.min(off+TUS_CHUNK, blob.size); let tries=0, r;
+    for(;;){ try{ r=await fetch(url,{method:'PATCH', headers:{...(await hdr()), 'Upload-Offset':String(off), 'Content-Type':'application/offset+octet-stream'}, body:blob.slice(off,end)}); }catch(e){ r=null; }
+      if(r && (r.status===204||r.ok)) break;
+      if(r && r.status===409){ const h=await fetch(url,{method:'HEAD', headers:await hdr()}); off=+(h.headers.get('Upload-Offset')||off); break; }
+      if(r && r.status===413) throw new Error('413 too large');
+      if(++tries>=4) throw new Error('tus patch '+(r?r.status:'network'));
+      await new Promise(z=>setTimeout(z,1500*tries)); }
+    if(r && (r.status===204||r.ok)) off=+(r.headers.get('Upload-Offset')||end);
+    if(o.onProgress) o.onProgress(off/blob.size); }
+  return {path}; }
+async function uploadAny(path, blob, contentType, o){ if(blob.size<=TUS_CHUNK){ const up=await sb.storage.from(CONFIG.BUCKET).upload(path, blob, {contentType, upsert:true}); if(up.error) throw up.error; return up; }
+  return tusUpload(path, blob, contentType, o); }
+
 /* تحديث تلقائي: الجوال يحتفظ بنسخة قديمة من الصفحة، فنفحص النسخة المنشورة ونعيد التحميل إذا تغيّرت */
 (function(){ const chk=async()=>{ try{ const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/const APP_VER='([^']+)'/);
   if(m && m[1]!==APP_VER && !/code=|access_token|type=/.test(location.search+location.hash)){ const k='hs_upd_'+m[1]; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,1); const q=new URLSearchParams(location.search); q.set('v',m[1]); location.replace(location.pathname+'?'+q.toString()+location.hash); } }catch(e){} };

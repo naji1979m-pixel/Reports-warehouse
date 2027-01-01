@@ -300,3 +300,6 @@ drop policy if exists md_del on survey_media;
 create policy md_del on survey_media for delete using ((select survey_role()) in ('admin','editor') or exists (select 1 from survey_visits v where v.id = visit_id and v.owner = (select auth.uid()) and v.source = 'field'));
 drop policy if exists sm_del on storage.objects;
 create policy sm_del on storage.objects for delete using (bucket_id = 'survey-media' and ((select survey_role()) in ('admin','editor') or exists (select 1 from survey_visits v where v.id::text = (storage.foldername(name))[1] and v.owner = (select auth.uid()) and v.source = 'field')));
+
+-- رفع حد حجم الملف في مخزن الصور والفيديو إلى 5 جيجا (لازم كمان رفع الحد العام من إعدادات التخزين في لوحة Supabase)
+update storage.buckets set file_size_limit = 5368709120 where id = 'survey-media';

@@ -198,11 +198,61 @@ async function boot(){
   let m=lsGet('fs_member_'+S.user.id,null);
   if(navigator.onLine){ const {data}=await sb.from('survey_members').select('full_name,role,approved').eq('id',S.user.id).maybeSingle(); if(data){ m=data; lsSet('fs_member_'+S.user.id, m); } }
   if(!m || !m.approved){ $('#app').innerHTML=`<div class="card" style="margin-top:20px"><h2>بانتظار الموافقة</h2><p>حسابك (${esc(S.user.email)}) بانتظار موافقة مدير المبادرة.</p><button class="btn" id="out">خروج</button></div>`; $('#out').onclick=logout; return; }
-  S.member=m; viewHome(); syncAll().then(pullMine); cleanupLocal();
+  S.member=m; viewHome(); syncAll().then(pullMine); cleanupLocal(); loadTasks().then(()=>{ if($('#newRec')) viewHome(); });
 }
 async function logout(){ const p=(await IDB.all('recs')).filter(r=>r.status!=='sent'); if(p.length && !confirm(`فيه ${p.length} معاملة ما انرسلت. الخروج ما يحذفها، بس ما بتنرسل لين تدخل مرة ثانية. متأكد؟`)) return; await sb.auth.signOut(); viewLogin(); }
 
 /* ===== الرئيسية ===== */
+/* ===== المهام الميدانية: تظهر لكل المراقبين، يستلمها واحد وينجزها ===== */
+S.tasks=lsGet('fs_tasks',null); S.homeTab=lsGet('fs_tab','tasks'); S.tkF=lsGet('fs_tkF',{gov:'',dist:'',mine:false,q:''}); S.tkMax=60;
+const TK_SRC={site:'مبادرة', req:'طلب خدمة عملاء'};
+async function loadTasks(){ if(!navigator.onLine || !sb || !S.user) return;
+  try{ let all=[]; for(let i=0;i<30;i++){ const {data,error}=await sb.from('survey_tasks').select('*').neq('status','done').order('district').range(i*1000,i*1000+999); if(error) throw error; all=all.concat(data||[]); if(!data||data.length<1000) break; }
+    S.tasks=all; S.tasksOff=false; lsSet('fs_tasks',all); S.tasksAt=Date.now(); }
+  catch(e){ if(/survey_tasks|does not exist|relation/i.test(e.message||'')){ S.tasksOff=true; S.tasks=null; } } }
+const tkAgo=iso=>{ if(!iso) return ''; const m=Math.round((Date.now()-new Date(iso))/60000); return m<1?'الآن':m<60?`قبل ${m} د`:m<1440?`قبل ${Math.round(m/60)} س`:`قبل ${Math.round(m/1440)} يوم`; };
+const tkDist=(t,g)=> (g&&t.lat)? Math.hypot((t.lat-g.lat)*111000,(t.lng-g.lng)*111000*Math.cos(g.lat*Math.PI/180)) : null;
+function tasksHtml(){ const T=S.tasks||[]; const f=S.tkF; const me=S.user.id;
+  const govs=[...new Set(T.map(t=>t.governorate).filter(Boolean))];
+  let L=T.filter(t=>t.status!=='done' && (!f.gov||t.governorate===f.gov) && (!f.dist||t.district===f.dist) && (!f.mine||t.claimed_by===me));
+  if(f.q){ const q=digits(f.q)||f.q; L=L.filter(t=>[t.hesr_no,t.meter_no,t.account_no,t.district].join(' ').includes(q)); }
+  const g=S.gps&&!S.gps.err? S.gps : null;
+  const rk=t=> t.claimed_by===me?0 : t.status==='open'?1 : 2; L.sort((a,b)=> (rk(a)-rk(b)) || (f.near&&g? (tkDist(a,g)??1e12)-(tkDist(b,g)??1e12) : String(a.district||'').localeCompare(String(b.district||''),'ar')));
+  const dists=[...new Set(T.filter(t=>!f.gov||t.governorate===f.gov).map(t=>t.district).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+  const mine=T.filter(t=>t.claimed_by===me && t.status==='claimed').length;
+  return `<div class="card"><div class="grid2"><select class="in" id="tkGov"><option value="">كل المحافظات</option>${govs.map(x=>`<option ${x===f.gov?'selected':''}>${esc(x)}</option>`).join('')}</select>
+      <select class="in" id="tkDist"><option value="">كل الأحياء</option>${dists.map(x=>`<option ${x===f.dist?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+    <input class="in" id="tkQ" style="margin-top:8px" placeholder="بحث برقم الحصر أو العداد" inputmode="numeric" value="${esc(f.q||'')}">
+    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn ${f.mine?'pri':''}" id="tkMine" style="padding:8px 12px">مهامي المستلمة (${mine})</button><button class="btn ${f.near?'pri':''}" id="tkNear" style="padding:8px 12px">📍 الأقرب لي</button><button class="btn" id="tkRef" style="padding:8px 12px">🔄</button></div>
+    <div class="hint" style="margin-top:6px">${L.length} مهمة${S.tasksAt?` · آخر تحديث ${tkAgo(new Date(S.tasksAt).toISOString())}`:''}</div></div>
+    ${L.slice(0,S.tkMax).map(t=>{ const my=t.claimed_by===me, other=t.status==='claimed'&&!my; const dm=tkDist(t,g);
+      return `<div class="card" style="${my?'border:2px solid var(--blue)':other?'opacity:.6':''}"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(t.district||'—')} <span class="hint" style="font-weight:400">· ${esc(t.governorate||'')}</span></b><span class="pill ${t.src==='req'?'p-v':'p-i'}">${esc(TK_SRC[t.src]||'مهمة')}</span></div>
+        <div class="hint" style="margin-top:4px">${[t.hesr_no?'الحصر '+esc(t.hesr_no):'', t.meter_no?'العداد '+esc(t.meter_no):'', t.account_no?'الحساب '+esc(t.account_no):''].filter(Boolean).join(' · ')||esc(t.title||'')}${dm!=null?` · <b>${dm<1000?Math.round(dm)+' م':(dm/1000).toFixed(1)+' كم'}</b>`:''}</div>
+        ${t.info?`<div class="hint">${esc(t.info)}</div>`:''}
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+          ${t.status==='open'?`<button class="btn pri" data-tclaim="${esc(t.id)}" style="padding:8px 14px">✋ استلام</button>`:''}
+          ${my?`<button class="btn pri" data-tdo="${esc(t.id)}" style="padding:8px 14px">✅ إنجاز</button><button class="btn" data-trel="${esc(t.id)}" style="padding:8px 12px">إلغاء الاستلام</button>`:''}
+          ${other?`<span class="hint">مستلمة: <b>${esc(t.claimed_name||'')}</b> ${tkAgo(t.claimed_at)}</span>`:''}
+          ${t.lat?`<a class="btn" href="https://www.google.com/maps?q=${t.lat},${t.lng}" target="_blank" rel="noopener" style="padding:8px 12px">🗺️</a>`:''}</div></div>`; }).join('')}
+    ${L.length>S.tkMax?`<button class="btn big" id="tkMore">عرض المزيد (${L.length-S.tkMax})</button>`:''}
+    ${!L.length?`<div class="card hint">${T.length?'ما فيه مهام بهذي الفلاتر.':'ما فيه مهام حالياً.'}</div>`:''}`; }
+function bindTasks(){ const f=S.tkF; const save=()=>{ lsSet('fs_tkF',f); S.tkMax=60; viewHome(); };
+  $('#tkGov').onchange=e=>{ f.gov=e.target.value; f.dist=''; save(); }; $('#tkDist').onchange=e=>{ f.dist=e.target.value; save(); };
+  $('#tkQ').onchange=e=>{ f.q=e.target.value.trim(); save(); };
+  $('#tkMine').onclick=()=>{ f.mine=!f.mine; save(); };
+  $('#tkNear').onclick=()=>{ f.near=!f.near; if(f.near && S.watch==null){ startGps(); toast('جاري تحديد موقعك…'); setTimeout(()=>{ if(S.homeTab==='tasks') viewHome(); },4000); } save(); };
+  $('#tkRef').onclick=async()=>{ toast('جاري التحديث…',1200); await loadTasks(); viewHome(); };
+  if($('#tkMore')) $('#tkMore').onclick=()=>{ S.tkMax+=60; viewHome(); };
+  $$('[data-tclaim]').forEach(b=>b.onclick=async()=>{ if(!navigator.onLine) return toast('الاستلام يحتاج إنترنت'); b.disabled=true;
+    const {data,error}=await sb.rpc('survey_task_act',{p_id:b.dataset.tclaim, p_act:'claim'});
+    if(error){ toast(/taken/.test(error.message)?'استلمها مراقب ثاني قبلك':'تعذر الاستلام: '+error.message,4000); await loadTasks(); return viewHome(); }
+    const i=S.tasks.findIndex(t=>t.id===data.id); if(i>=0) S.tasks[i]=data; lsSet('fs_tasks',S.tasks); toast('استلمت المهمة ✓'); viewHome(); });
+  $$('[data-trel]').forEach(b=>b.onclick=async()=>{ if(!confirm('إلغاء استلام المهمة؟ بترجع متاحة لكل المراقبين')) return; if(!navigator.onLine) return toast('يحتاج إنترنت');
+    const {data,error}=await sb.rpc('survey_task_act',{p_id:b.dataset.trel, p_act:'release'}); if(error) return toast('تعذر: '+error.message);
+    const i=S.tasks.findIndex(t=>t.id===b.dataset.trel); if(i>=0 && data) S.tasks[i]=data; lsSet('fs_tasks',S.tasks); viewHome(); });
+  $$('[data-tdo]').forEach(b=>b.onclick=()=>{ const t=S.tasks.find(x=>x.id===b.dataset.tdo); if(t) viewForm(t); });
+}
+
 async function viewHome(){
   stopGps();
   const recs=(await IDB.all('recs')).filter(r=>r.owner===S.user.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
@@ -210,10 +260,13 @@ async function viewHome(){
   $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="bioT" style="padding:8px 12px" hidden></button><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
     <div class="kpis"><div><b>${td.length}</b><small>معاملات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
     ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} معاملة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
-    <div class="card"><h3>أعمالي المنجزة</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
-      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي معاملة بعد.</p>'}</div>
+    ${!S.tasksOff? `<div class="seg" style="margin-bottom:12px"><button type="button" id="tabT" class="${S.homeTab==='tasks'?'on':''}">📋 المهام${S.tasks?` (${S.tasks.filter(t=>t.status!=='done').length})`:''}</button><button type="button" id="tabM" class="${S.homeTab!=='tasks'?'on':''}">✅ أعمالي المنجزة</button></div>`:''}
+    ${!S.tasksOff && S.homeTab==='tasks'? tasksHtml() : `<div class="card"><h3>أعمالي المنجزة</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
+      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي معاملة بعد.</p>'}</div>`}
     <div class="foot"><button class="btn pri big" id="newRec">＋ معاملة جديدة</button></div>`;
   $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
+  if($('#tabT')){ $('#tabT').onclick=()=>{ S.homeTab='tasks'; lsSet('fs_tab','tasks'); viewHome(); }; $('#tabM').onclick=()=>{ S.homeTab='mine'; lsSet('fs_tab','mine'); viewHome(); }; }
+  if($('#tkGov')) bindTasks();
   $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm();
   BIO.supported().then(ok=>{ const t=$('#bioT'); if(!t||!ok) return; const on=BIO.get()&&BIO.get().email===S.user.email; t.hidden=false; t.textContent=on?'👤 البصمة ✓':'👤 البصمة';
     t.onclick=async()=>{ if(on){ if(confirm('إيقاف الدخول بالبصمة على هذا الجوال؟')){ BIO.off(); toast('تم إيقاف البصمة'); viewHome(); } return; }
@@ -367,9 +420,10 @@ async function openVideoRecorder(){
 }
 
 /* ===== نموذج المعاملة ===== */
-function viewForm(){
+function viewForm(task){
   const last=lsGet('fs_last',{});
   S.form={ id:uid(), rec_kind:'معاينة', governorate:last.governorate||'حفر الباطن', district:last.district||'', result:'', leak:null, valve:'', meter_condition:'', prop_type:'', prop_state:'', viol:{known:'غير معلوم'} };
+  if(task){ Object.assign(S.form,{task, task_id:task.id, site_id:task.src==='site'?task.src_id:null, governorate:task.governorate||S.form.governorate, district:task.district||'', hesr_no:task.hesr_no||'', meter_no:task.meter_no||'', account_no:task.account_no||''}); }
   S.form.loc_mode=''; S.form.loc_src='';
   S.photos=[]; stopGps(); S.gps=null; renderForm(); }
 /* ===== الموقع: لصق إحداثية أو رابط قوقل ماب، أو اختيار من الخريطة ===== */
@@ -421,7 +475,9 @@ async function openMapPicker(){ const F=S.form;
   setTimeout(()=>map.invalidateSize(),200); }
 function seg(name, opts, cur, cls=''){ return `<div class="seg ${cls}" data-seg="${name}">${opts.map(o=>`<button type="button" data-v="${esc(o)}" class="${cur===o?'on':''}">${esc(o)}</button>`).join('')}</div>`; }
 function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
-  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">معاملة جديدة</h2></div>
+  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">${F.task?'إنجاز مهمة':'معاملة جديدة'}</h2></div>
+  ${F.task?`<div class="card" style="border:2px solid var(--blue)"><b>📋 ${esc(TK_SRC[F.task.src]||'مهمة')}</b> · ${esc(F.task.district||'')}<div class="hint">${esc(F.task.title||'')}${F.task.info?' · '+esc(F.task.info):''}</div>
+    ${F.task.lat&&!F.mlat?`<button type="button" class="btn" id="useTaskLoc" style="margin-top:8px;padding:8px 12px">📍 استخدام موقع المهمة (${(+F.task.lat).toFixed(5)}, ${(+F.task.lng).toFixed(5)})</button>`:''}</div>`:''}
   <div class="card"><div class="hint req" style="margin-bottom:6px">نوع المعاملة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
     <div class="hint req" style="margin-bottom:6px">الموقع</div>${seg('loc_mode',['📡 موقعي الحالي','📋 لصق','🗺️ الخريطة'],F.loc_mode)}
     ${!F.loc_mode? `<div class="hint">الموقع ما يتحدد إلا لما تختار: «موقعي الحالي» من GPS الجوال، أو «لصق» إحداثية، أو «الخريطة».</div>` : F.loc_mode==='📡 موقعي الحالي'? `<div class="gps" id="gps"></div>` : F.loc_mode==='📋 لصق'? `
@@ -465,6 +521,7 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   <div id="ferr"></div>
   <div class="foot"><button class="btn pri big" id="save">حفظ وإرسال</button></div>`;
   paintGps(); paintPhotos(); paintLoc();
+  if($('#useTaskLoc')) $('#useTaskLoc').onclick=()=>{ stopGps(); F.loc_mode='🗺️ الخريطة'; F.mlat=+F.task.lat; F.mlng=+F.task.lng; F.loc_src='map'; renderForm(); };
   if($('#locIn')){ const apply=()=>{ F.loc_raw=$('#locIn').value; const r=parseLoc(F.loc_raw); if(r&&r.lat){ F.mlat=r.lat; F.mlng=r.lng; F.loc_src='paste'; } else { F.mlat=F.mlng=null; } paintLoc(r); };
     $('#locIn').oninput=apply; $('#locPaste').onclick=async()=>{ try{ $('#locIn').value=await navigator.clipboard.readText(); apply(); }catch(e){ toast('اضغط مطولاً داخل الخانة واختر «لصق»',3500); } }; if(F.loc_raw) apply(); }
   if($('#mapOpen')) $('#mapOpen').onclick=openMapPicker;
@@ -526,7 +583,7 @@ async function saveRec(){ const F=S.form; const errs=validate(F);
   const rec={ id:F.id, owner:S.user.id, owner_name:S.member.full_name||S.user.email, role:S.member.role, status:'pending', created_at:new Date().toISOString(), visit_date:today(),
     rec_kind:F.rec_kind, governorate:F.governorate, district:F.district, hesr_no:digits(F.hesr_no), meter_no:digits(F.meter_no), account_no:digits(F.account_no), meter_reading:digits(F.meter_reading),
     ...(F.loc_mode!=='📡 موقعي الحالي'? {lat:F.mlat, lng:F.mlng, gps_acc:null, loc_src:F.loc_src} : {lat:+g.lat.toFixed(7), lng:+g.lng.toFixed(7), gps_acc:Math.round(g.acc), loc_src:'gps'}), result:F.result, leak:F.leak, valve:F.valve, meter_condition:F.meter_condition, property,
-    notes:[vno?`رقم المخالفة: ${vno}`:'', vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '), viol_no:vno,
+    notes:[vno?`رقم المخالفة: ${vno}`:'', vtxt, (F.notes||'').trim()].filter(Boolean).join(' · '), viol_no:vno, task_id:F.task_id||null, site_id:F.site_id||null,
     viol: F.rec_kind==='مخالفة'? {...v, type:vtype, action:(v.actions||[]).join('، '), no:vno||undefined} : (vno? {no:vno} : null), photos:S.photos.map(p=>p.id), paths:Object.fromEntries(S.photos.map(p=>[p.id,`${F.id}/${p.id}.${p.ext||'jpg'}`])) };
   try{ for(const p of S.photos){ const small=p.blob.size<=25*1048576; const buf=small? await p.blob.arrayBuffer() : null; await IDB.put('photos',{id:p.id, rec:rec.id, ...(buf?{buf}:{blob:p.blob}), kind:p.kind||'image', ext:p.ext||'jpg', mime:p.mime||'image/jpeg', src:p.src, at:p.at, gps:p.gps}); } await IDB.put('recs',rec); }
   catch(e){ b.disabled=false; b.textContent='حفظ وإرسال'; return toast('تعذر الحفظ في الجوال: '+e.message,5000); }
@@ -604,7 +661,7 @@ async function sendOne(r){
     hesr_no:r.hesr_no||null, meter_no:r.meter_no||null, account_no:r.account_no||null, meter_reading:r.meter_reading||null, lat:r.lat, lng:r.lng, coords_ok:true,
     location_url:`https://maps.google.com/?q=${r.lat},${r.lng}`, valve:r.valve||null, meter_condition:r.meter_condition||null, property:r.property||null, result:r.result, leak:r.leak,
     notes:r.notes||null, raw_text:`رصد ميداني من التطبيق · ${r.owner_name} (${({admin:'مدير النظام',editor:'مدخل بيانات',contractor:'مراقب المقاول',inspector:'مراقب الشركة'})[r.role]||r.role}) · ${r.loc_src==='paste'?'الموقع: إحداثية ملصقة يدوياً':r.loc_src==='map'?'الموقع: محدد من الخريطة':'دقة الموقع ±'+r.gps_acc+' م'}`, created_by:r.owner_name, created_at:r.created_at,
-    source:'field', rec_kind:r.rec_kind, viol:r.viol, gps_acc:r.gps_acc, owner:r.owner };
+    source:'field', rec_kind:r.rec_kind, viol:r.viol, gps_acc:r.gps_acc, owner:r.owner, ...(r.task_id?{task_id:r.task_id}:{}), ...(r.site_id?{site_id:r.site_id}:{}) };
   if(!r.visit_ok){
     let q=await sb.from('survey_visits').insert(row);
     if(q.error && q.error.code==='23505' && !/pkey/.test(q.error.message||'')){ /* رقم الحصر/العداد مسجل في معاينة سابقة: نحفظ المعاملة ونكتب الرقم في الملاحظات */
@@ -636,6 +693,9 @@ async function sendOne(r){
     let mq=await sb.from('survey_media').insert(mrow); if(mq.error && /phash/.test(mq.error.message||'')){ delete mrow.phash; mq=await sb.from('survey_media').insert(mrow); }
     if(mq.error && !(mq.error.code==='23505')){ const e=new Error(mq.error.message||'media'); e.stage='media'; throw e; }
     r.sentPhotos.push(pid); await IDB.put('recs',r); }
+  if(r.task_id && !r.task_done){ const {error:te}=await sb.rpc('survey_task_act',{p_id:r.task_id, p_act:'done', p_visit:r.id, p_result:r.result||null});
+    r.task_done=true; r.task_err=te? te.message : null; await IDB.put('recs',r);
+    if(S.tasks){ const i=S.tasks.findIndex(t=>t.id===r.task_id); if(i>=0){ S.tasks.splice(i,1); lsSet('fs_tasks',S.tasks); } } }
   const br=(r.broken||[]).filter(x=>r.photos.includes(x) && !(r.sentPhotos||[]).includes(x));
   if(br.length){ const e=new Error(`BROKEN ${br.length}`); e.stage='files'; throw e; }
   r.status='sent'; r.err=null; r.err_raw=null; r.prog=null; r.sent_at=new Date().toISOString(); await IDB.put('recs',r);
@@ -652,7 +712,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.02-f2';
+const APP_VER='2027.01.02-f3';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

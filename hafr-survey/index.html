@@ -466,6 +466,7 @@ html[dir=ltr] #map .leaflet-popup-content,html[dir=ltr] .leaflet-tooltip.pt-lbl{
     </div>
     <div id="repWeekly"></div>
     <div class="card section-gap rep-sec" id="repField"></div>
+    <div class="card section-gap rep-sec" id="repTasks"></div>
     <div class="card section-gap rep-sec"><h3>تقرير المبادرة</h3><p class="rep-when">تقرير تفصيلي بالمعاينات والصور والإنجاز حسب الحي — للمتابعة والأرشفة.</p>
       <div class="row-btns">
         <button class="btn pri" id="pdfBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>تقرير المبادرة PDF</button>
@@ -820,17 +821,19 @@ const DB = {
     if(MODE==='cloud'){
       /* نص رسالة الواتساب الأصلي لا يُحمّل هنا (يُجلب عند فتح المعاينة) لتخفيف التحميل */
       const VCOLS='id,visit_date,governorate,district,contractor,hesr_no,meter_no,meter_reading,account_no,lat,lng,location_url,coords_ok,valve,meter_condition,property,result,leak,notes,site_id,created_by,created_at,history,contractor_error';
-      const [sites, visits, daily, dists, comp, requests, reqItems] = await Promise.all([
+      const [sites, visits, daily, dists, comp, requests, reqItems, tasks] = await Promise.all([
         this.fetchAll('survey_sites'),
         /* المعاينات والمرفقات تُجلب منفصلة ثم تُربط هنا (الربط داخل الطلب كان يتجاوز مهلة السيرفر مع كثرة الصور) */
-        Promise.all([this.fetchAll('survey_visits', VCOLS+',source,rec_kind,viol,gps_acc,owner', 'created_at', 500).catch(()=>this.fetchAll('survey_visits', VCOLS, 'created_at', 500)), this.fetchAll('survey_media', '*', 'created_at', 1000)]).then(([vs, md])=>{
+        Promise.all([this.fetchAll('survey_visits', VCOLS+',source,rec_kind,viol,gps_acc,owner,task_id', 'created_at', 500).catch(()=>this.fetchAll('survey_visits', VCOLS+',source,rec_kind,viol,gps_acc,owner', 'created_at', 500)).catch(()=>this.fetchAll('survey_visits', VCOLS, 'created_at', 500)), this.fetchAll('survey_media', '*', 'created_at', 1000)]).then(([vs, md])=>{
           const by={}; md.forEach(m=>{ (by[m.visit_id] ||= []).push(m); }); vs.forEach(v=>{ v.media=by[v.id]||[]; }); return vs; }),
         this.fetchAll('survey_daily'),
         this.fetchAll('survey_districts'),
         this.fetchAll('survey_comprehensive','vno,visit,gov,region,vdate,vstat,vvisit,amin,decision,dec_date,pres,fine,coords,lat,lng,item,prop,sev,officer,explain,uploaded_at,uploaded_by','vno').catch(()=>[]),
         this.fetchAll('survey_requests').catch(()=>[]),
-        this.fetchAll('survey_request_items').catch(()=>[])
+        this.fetchAll('survey_request_items').catch(()=>[]),
+        this.fetchAll('survey_tasks','*','created_at',1000).catch(()=>null)
       ]);
+      S.tasks=tasks; /* null = جدول المهام غير مفعّل بعد */
       S.sites=sites; S.visits=visits; S.daily=daily; S.districts=dists; S.comp=comp; S.compData=false; SX=null;
       S.requests=requests; S.reqItems=reqItems; REQ_IDX=null;
       if(S.user) CACHE.set('data:'+S.user.id, {at:Date.now(), sites, visits, daily, districts:dists, comp, requests, reqItems});
@@ -1238,7 +1241,7 @@ function render(){
   if(S.tab==='dash') renderDash();
   if(S.tab==='req') renderReq();
   if(S.tab==='list') renderList();
-  if(S.tab==='reports'){ renderFieldBox(); renderReportPreview(); updatePeriodUI(); weeklyMount(); renderCompBox(); renderZipBox(); renderMustBox(); }
+  if(S.tab==='reports'){ renderFieldBox(); renderTasksBox(); syncTasks(); renderReportPreview(); updatePeriodUI(); weeklyMount(); renderCompBox(); renderZipBox(); renderMustBox(); }
   if(S.tab==='comp'){ renderComp(); }
   if(S.tab==='settings'){ $('#v-settings').classList.toggle('limited', !can.admin()); if(can.admin()) renderSettings(); renderDupBox(); }
 }
@@ -2097,6 +2100,66 @@ function rDistUI(){ const sel=$('#rDist'), box=$('#rDistBox'), btn=$('#rDistBtn'
   const c=box.querySelector('[data-rclose]'); if(c) c.onclick=()=>box.hidden=true; }
 function scopeText(g,d){ const rs=($('#rRes')||{}).value; const n=d? String(d).split('، ').length : 0; return `القطاع الشرقي · ${g||'جميع محافظات الوحدة الشمالية'}${d?(n>1?' · أحياء ':' · حي ')+d:''}${rs?' · '+RES_LBL[rs]:''}`; }
 function periodText(f,t){ if(LANG==='en') return f||t ? `${f?fmtD(f):'Start'} – ${t?fmtD(t):'today'}` : 'Whole initiative period'; return f||t ? `من ${f?fmtD(f):'البداية'} إلى ${t?fmtD(t):'تاريخه'}` : 'كامل فترة المبادرة'; }
+/* ===== المهام الميدانية: تتولد من ملفات المبادرات (المواقع المستهدفة) وطلبات خدمة العملاء، وتظهر للمراقبين في تطبيق الرصد الميداني ===== */
+const TASK_ST={open:'جديدة', claimed:'مستلمة', done:'منجزة'};
+const TASK_SRC={site:'مبادرة', req:'طلب خدمة عملاء'};
+let taskSyncAt=0, taskSyncing=false;
+async function syncTasks(force){
+  if(MODE!=='cloud' || !can.edit() || S.tasks==null || taskSyncing) return; if(!force && Date.now()-taskSyncAt<60000) return;
+  taskSyncing=true; taskSyncAt=Date.now();
+  try{
+    const have=new Map(S.tasks.map(t=>[t.id,t])); const want=new Map();
+    const visBySite=new Map(); S.visits.forEach(v=>{ if(v.site_id && !visBySite.has(v.site_id)) visBySite.set(v.site_id,v); });
+    const visById=new Map(S.visits.map(v=>[v.id,v]));
+    S.sites.forEach(x=>{ if(visBySite.has(x.id)) return; want.set('site:'+x.id, {id:'site:'+x.id, src:'site', src_id:x.id, title:`موقع مستهدف — مبادرة ${x.governorate||CONFIG.DEFAULT_GOV}`, governorate:x.governorate||CONFIG.DEFAULT_GOV, district:x.district||null, hesr_no:x.hesr_no||null, meter_no:x.meter_no||null, account_no:x.account_no||null, lat:x.lat||null, lng:x.lng||null, info:null, status:'open'}); });
+    const reqBy=new Map((S.requests||[]).map(r=>[r.id,r]));
+    (S.reqItems||[]).forEach(i=>{ if(i.status!=='pending') return; const r=reqBy.get(i.request_id)||{}; const ref=[r.ref_no, r.subject].filter(Boolean).join(' · ');
+      want.set('req:'+i.id, {id:'req:'+i.id, src:'req', src_id:i.id, title:`طلب خدمة عملاء${ref?' — '+ref:''}`, governorate:i.governorate||CONFIG.DEFAULT_GOV, district:i.district||null, hesr_no:i.hesr_no||null, meter_no:i.meter_no||null, account_no:i.account_no||null, lat:i.lat||null, lng:i.lng||null, info:(i.note||null), status:'open', due:r.due||null}); });
+    const ins=[...want.values()].filter(t=>!have.has(t.id)).map(t=>{ const {due,...x}=t; if(due) x.info=[x.info,'الموعد: '+due].filter(Boolean).join(' · '); return x; });
+    const close=[], del=[];
+    S.tasks.forEach(t=>{ if(t.status==='done' || want.has(t.id)) return;
+      let v=null; if(t.src==='site') v=visBySite.get(t.src_id); else if(t.src==='req'){ const it=(S.reqItems||[]).find(i=>i.id===t.src_id); if(it && it.visit_id) v=visById.get(it.visit_id); if(it && !v && it.status!=='pending') v={id:null, created_by:'بيانات المنصة', created_at:it.done_at, result:''}; }
+      if(v) close.push({...t, status:'done', done_name:t.done_name||v.created_by||'', done_role:t.done_role||'منصة', done_at:v.created_at||new Date().toISOString(), visit_id:v.id||t.visit_id||null, result:v.result||t.result||null, closed_note:'أُنجزت من بيانات المنصة', updated_at:new Date().toISOString()});
+      else if(t.status==='open') del.push(t.id); });
+    for(let i=0;i<ins.length;i+=500){ const {error}=await sb.from('survey_tasks').upsert(ins.slice(i,i+500),{onConflict:'id', ignoreDuplicates:true}); if(error) throw error; }
+    for(let i=0;i<close.length;i+=300){ const {error}=await sb.from('survey_tasks').upsert(close.slice(i,i+300),{onConflict:'id'}); if(error) throw error; }
+    if(can.admin()) for(let i=0;i<del.length;i+=300){ await sb.from('survey_tasks').delete().in('id',del.slice(i,i+300)).eq('status','open'); }
+    if(ins.length||close.length||del.length) S.tasks=await DB.fetchAll('survey_tasks','*','created_at',1000);
+  }catch(e){ console.warn('syncTasks',e); } finally{ taskSyncing=false; }
+  if(S.tab==='reports') renderTasksBox();
+}
+function renderTasksBox(){ const box=$('#repTasks'); if(!box) return;
+  if(S.tasks==null){ box.innerHTML=`<h3>جدول المهام الميدانية</h3><p class="hint">${MODE==='cloud'?'جدول المهام غير مفعّل بعد في قاعدة البيانات.':'جدول المهام يعمل مع الحفظ السحابي فقط.'}</p>`; return; }
+  const {g,d}=reportSet(); const ds=Array.isArray(d)? d : (d? String(d).split('، ').filter(Boolean):[]);
+  let L=S.tasks.filter(t=>(!g || (t.governorate||CONFIG.DEFAULT_GOV)===g) && (!ds.length || ds.includes(t.district)));
+  const stF=box.dataset.st||'', q=(box.dataset.q||'').trim();
+  const _d=new Date(), td=_d.getFullYear()+'-'+String(_d.getMonth()+1).padStart(2,'0')+'-'+String(_d.getDate()).padStart(2,'0');
+  const K={open:L.filter(t=>t.status==='open').length, claimed:L.filter(t=>t.status==='claimed').length, done:L.filter(t=>t.status==='done').length, today:L.filter(t=>t.status==='done'&&(t.done_at||'').slice(0,10)===td).length};
+  if(stF) L=L.filter(t=>t.status===stF); if(q) L=L.filter(t=>[t.hesr_no,t.meter_no,t.account_no,t.district,t.claimed_name,t.done_name].join(' ').includes(q));
+  L.sort((a,b)=>({claimed:0,open:1,done:2}[a.status]-{claimed:0,open:1,done:2}[b.status]) || String(b.done_at||b.claimed_at||b.created_at||'').localeCompare(String(a.done_at||a.claimed_at||a.created_at||'')));
+  const dt=x=> x? new Date(x).toLocaleString('ar-SA-u-ca-gregory-nu-latn',{dateStyle:'short',timeStyle:'short'}) : '—';
+  const dur=t=>{ if(!t.done_at||!t.claimed_at) return '—'; const m=Math.round((new Date(t.done_at)-new Date(t.claimed_at))/60000); return m<60? m+' د' : m<1440? (m/60).toFixed(1)+' س' : Math.round(m/1440)+' يوم'; };
+  const who=(n,r)=> n? `<b>${esc(n)}</b><div class="mini">${esc(FIELD_SIDE[r]||r||'')}</div>` : '—';
+  const MAX=300;
+  box.innerHTML=`<h3>جدول المهام الميدانية</h3><p class="rep-when">المهام تتولد تلقائياً من المواقع المستهدفة في ملفات المبادرات، ومن طلبات خدمة العملاء اللي ما انعاينت، وتظهر لكل المراقبين في تطبيق الرصد الميداني. ${esc(scopeText(g,d))}.</p>
+    <div class="kpis" style="margin:0 0 10px"><div class="kpi"><span>جديدة</span><b>${K.open}</b></div><div class="kpi warn"><span>مستلمة</span><b>${K.claimed}</b></div><div class="kpi ok"><span>منجزة</span><b>${K.done}</b></div><div class="kpi"><span>منجزة اليوم</span><b>${K.today}</b></div></div>
+    <div class="drill-tools"><select class="in" id="tkSt"><option value="">كل الحالات</option>${Object.entries(TASK_ST).map(([k,v])=>`<option value="${k}" ${stF===k?'selected':''}>${v}</option>`).join('')}</select><input class="in" id="tkQ" placeholder="بحث برقم الحصر أو العداد أو اسم المراقب" value="${esc(q)}">
+      ${can.edit()?'<button class="btn sm" id="tkSync">🔄 تحديث المهام</button>':''}<button class="btn sm" id="tkXls">Excel</button></div>
+    ${L.length? `<div class="tbl-wrap"><table><thead><tr><th>الحالة</th><th>المصدر</th><th>الحي</th><th>رقم الحصر / العداد</th><th>المستلم</th><th>وقت الاستلام</th><th>المنجز</th><th>وقت الإنجاز</th><th>المدة</th><th>النتيجة</th></tr></thead><tbody>
+      ${L.slice(0,MAX).map(t=>`<tr ${t.visit_id?`data-tkv="${t.visit_id}" style="cursor:pointer"`:'style="cursor:default"'}><td><span class="pill ${t.status==='done'?'p-ok':t.status==='claimed'?'p-warn':'p-n'}">${TASK_ST[t.status]||t.status}</span></td><td class="mini">${esc(TASK_SRC[t.src]||t.src||'')}</td><td>${esc(t.district||'—')}<div class="mini">${esc(t.governorate||'')}</div></td>
+        <td class="mini">${esc(t.hesr_no||'')}${t.meter_no?'<br>'+esc(t.meter_no):''}</td><td>${who(t.claimed_name,t.claimed_role)}</td><td class="mini">${dt(t.claimed_at)}</td><td>${who(t.done_name,t.done_role)}</td><td class="mini">${dt(t.done_at)}</td><td class="mini">${dur(t)}</td><td class="mini">${esc(t.result||'')}${t.closed_note?'<div class="mini hint">'+esc(t.closed_note)+'</div>':''}</td></tr>`).join('')}
+    </tbody></table></div>${L.length>MAX?`<p class="hint">يظهر أول ${MAX} من ${L.length}. استخدم البحث أو الفلاتر، أو صدّر Excel.</p>`:'<p class="hint">اضغط على المهمة المنجزة لفتح المعاملة.</p>'}` : '<p class="hint">ما فيه مهام بهذي الفلاتر.</p>'}`;
+  $('#tkSt').onchange=e=>{ box.dataset.st=e.target.value; renderTasksBox(); };
+  $('#tkQ').onchange=e=>{ box.dataset.q=e.target.value; renderTasksBox(); };
+  if($('#tkSync')) $('#tkSync').onclick=async()=>{ $('#tkSync').disabled=true; try{ S.tasks=await DB.fetchAll('survey_tasks','*','created_at',1000); }catch(_){} await syncTasks(true); renderTasksBox(); toast('تم تحديث المهام'); };
+  box.querySelectorAll('[data-tkv]').forEach(tr=>tr.onclick=()=>openDetail(tr.dataset.tkv));
+  $('#tkXls').onclick=()=>{ if(typeof XLSX==='undefined') return toast('مكتبة Excel لم تُحمّل، حدّث الصفحة');
+    const rows=[['الحالة','المصدر','الوصف','المحافظة','الحي','رقم الحصر','رقم العداد','رقم الحساب','الإحداثية','المستلم','صفة المستلم','وقت الاستلام','المنجز','صفة المنجز','وقت الإنجاز','مدة الإنجاز','النتيجة','ملاحظة'],
+      ...L.map(t=>[TASK_ST[t.status]||t.status, TASK_SRC[t.src]||t.src, t.title||'', t.governorate||'', t.district||'', t.hesr_no||'', t.meter_no||'', t.account_no||'', t.lat? t.lat+','+t.lng:'', t.claimed_name||'', FIELD_SIDE[t.claimed_role]||t.claimed_role||'', t.claimed_at? new Date(t.claimed_at).toLocaleString('en-GB'):'', t.done_name||'', FIELD_SIDE[t.done_role]||t.done_role||'', t.done_at? new Date(t.done_at).toLocaleString('en-GB'):'', dur(t).replace('—',''), t.result||'', [t.info,t.closed_note].filter(Boolean).join(' · ')])];
+    const wb=XLSX.utils.book_new(); wb.Workbook={Views:[{RTL:true}]}; const ws=XLSX.utils.aoa_to_sheet(rows); ws['!cols']=rows[0].map(()=>({wch:16})); XLSX.utils.book_append_sheet(wb,ws,'المهام');
+    saveBlob(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), 'جدول_المهام.xlsx'); };
+}
+
 /* ===== متابعة المراقبين الميدانيين (تطبيق الرصد الميداني) ===== */
 async function loadFieldMembers(){ if(S.fieldMembers || MODE!=='cloud' || !can.admin()) return S.fieldMembers||[];
   try{ const {data}=await sb.from('survey_members').select('id,full_name,email,role,approved'); S.fieldMembers=data||[]; }catch(_){ S.fieldMembers=[]; } return S.fieldMembers; }
@@ -2142,7 +2205,7 @@ function renderReportPreview(){
     ${ds.map(r=>`<tr style="cursor:default"><td>${esc(r.governorate)}</td><td>${esc(r.district)}</td><td>${r.planned||'—'}</td><td>${r.done}</td><td>${r.pct==null?'—':r.pct+'%'}</td><td>${r.outside}</td><td>${r.bad}</td><td>${r.removed}</td><td>${r.leak}</td></tr>`).join('') || '<tr><td colspan="9" class="empty">لا توجد بيانات في هذه الفترة</td></tr>'}
     </tbody></table></div></div>`;
 }
-['#rFrom','#rTo','#rGov','#rDist','#rRes'].forEach(id=>$(id).addEventListener('input', ()=>setTimeout(()=>{ renderReportPreview(); renderFieldBox(); })));
+['#rFrom','#rTo','#rGov','#rDist','#rRes'].forEach(id=>$(id).addEventListener('input', ()=>setTimeout(()=>{ renderReportPreview(); renderFieldBox(); renderTasksBox(); })));
 ['#rFrom','#rTo'].forEach(id=>$(id).addEventListener('input', ()=>setTimeout(()=>{ slSync(); if(typeof SL2!=='undefined' && SL2.auto && $('#sl2Slots')) sl2Auto(); const pv=$('#slidePrev'); if(pv) pv.innerHTML=''; })));
 $$('#periodBtns [data-per]').forEach(b=>b.addEventListener('click', ()=>setTimeout(()=>{ slSync(); if(typeof SL2!=='undefined' && SL2.auto && $('#sl2Slots')) sl2Auto(); const pv=$('#slidePrev'); if(pv) pv.innerHTML=''; },60)));
 $('#rDistBtn').onclick=e=>{ e.preventDefault(); const b=$('#rDistBox'); if(b.hidden) rDistUI(); b.hidden=!b.hidden; };
@@ -2234,7 +2297,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2027.01.02-1';
+const APP_VER='2027.01.02-2';
 /* ===== رفع الملفات الكبيرة على دفعات (TUS) — يكمل من حيث توقف لو انقطع النت ===== */
 const TUS_CHUNK=6*1024*1024;
 async function tusUpload(path, blob, contentType, o){ o=o||{};
@@ -4746,7 +4809,7 @@ async function afterLogin(){
   S.user=user; S.role=m.role; S.userName=m.full_name||user.email; S.canUpload=!!m.can_upload;
   $('#logoutBtn').hidden=false;
   await startApp();
-  checkPendingMembers();
+  checkPendingMembers(); setTimeout(()=>syncTasks(true),1500);
 }
 /* تنبيه مدير المبادرة بطلبات الحسابات الجديدة (ومنها مراقبو الرصد الميداني) */
 async function checkPendingMembers(){ if(MODE!=='cloud' || S.role!=='admin') return;

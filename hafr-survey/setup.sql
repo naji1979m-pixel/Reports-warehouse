@@ -303,3 +303,31 @@ create policy sm_del on storage.objects for delete using (bucket_id = 'survey-me
 
 -- رفع حد حجم الملف في مخزن الصور والفيديو إلى 5 جيجا (لازم كمان رفع الحد العام من إعدادات التخزين في لوحة Supabase)
 update storage.buckets set file_size_limit = 5368709120 where id = 'survey-media';
+
+-- ===== المهام الميدانية =====
+create table if not exists survey_tasks (id text primary key, src text, src_id uuid, title text, governorate text, district text, hesr_no text, meter_no text, account_no text, lat double precision, lng double precision, info text, status text default 'open', claimed_by uuid, claimed_name text, claimed_role text, claimed_at timestamptz, done_by uuid, done_name text, done_role text, done_at timestamptz, visit_id uuid, result text, closed_note text, created_at timestamptz default now(), updated_at timestamptz default now());
+create index if not exists survey_tasks_status_idx on survey_tasks(status);
+alter table survey_visits add column if not exists task_id text;
+alter table survey_tasks enable row level security;
+drop policy if exists tk_sel on survey_tasks; create policy tk_sel on survey_tasks for select using ((select survey_role()) is not null);
+drop policy if exists tk_ins on survey_tasks; create policy tk_ins on survey_tasks for insert with check ((select survey_role()) in ('admin','editor'));
+drop policy if exists tk_upd on survey_tasks; create policy tk_upd on survey_tasks for update using ((select survey_role()) in ('admin','editor'));
+drop policy if exists tk_del on survey_tasks; create policy tk_del on survey_tasks for delete using ((select survey_role()) = 'admin');
+create or replace function survey_task_act(p_id text, p_act text, p_visit uuid default null, p_result text default null) returns survey_tasks language plpgsql security definer set search_path = public as $$
+declare me survey_members; t survey_tasks;
+begin
+select * into me from survey_members where id = auth.uid() and approved;
+if me.id is null then raise exception 'not allowed'; end if;
+if p_act = 'claim' then
+update survey_tasks set status='claimed', claimed_by=me.id, claimed_name=me.full_name, claimed_role=me.role, claimed_at=now(), updated_at=now() where id=p_id and status='open' returning * into t;
+if t.id is null then raise exception 'taken'; end if;
+elsif p_act = 'release' then
+update survey_tasks set status='open', claimed_by=null, claimed_name=null, claimed_role=null, claimed_at=null, updated_at=now() where id=p_id and status='claimed' and (claimed_by=me.id or me.role='admin') returning * into t;
+elsif p_act = 'done' then
+if not exists (select 1 from survey_visits where id=p_visit and (owner=me.id or me.role in ('admin','editor'))) then raise exception 'no visit'; end if;
+update survey_tasks set status='done', done_by=me.id, done_name=me.full_name, done_role=me.role, done_at=now(), visit_id=p_visit, result=p_result, updated_at=now() where id=p_id and status<>'done' returning * into t;
+if t.src = 'req' then update survey_request_items set visit_id=p_visit, status='done', done_at=now() where id=t.src_id and status='pending'; end if;
+end if;
+return t;
+end $$;
+grant execute on function survey_task_act(text, text, uuid, text) to authenticated;

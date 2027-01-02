@@ -349,6 +349,7 @@ html[dir=ltr] #map .leaflet-popup-content,html[dir=ltr] .leaflet-tooltip.pt-lbl{
     <div class="card login section-gap">
       <h2 id="loginTitle">تسجيل الدخول</h2>
       <div id="loginForm" class="section-gap">
+        <button class="btn pri" id="bioLogin" hidden style="padding:14px"></button>
         <label class="f">البريد الإلكتروني<input class="in" id="lEmail" type="email" autocomplete="username"></label>
         <label class="f">كلمة المرور<input class="in" id="lPass" type="password" autocomplete="current-password"></label>
         <button class="btn pri" id="lBtn">دخول</button>
@@ -1230,9 +1231,9 @@ $('#tabs').addEventListener('click', e=>{ const b=e.target.closest('button[data-
 $('#roleChip').addEventListener('click', e=>{ e.stopPropagation(); let m=$('#uMenu'); if(m){ m.remove(); return; }
   const r=e.currentTarget.getBoundingClientRect(); m=document.createElement('div'); m.className='umenu'; m.id='uMenu';
   m.style.top=(r.bottom+window.scrollY+6)+'px'; m.style.insetInlineStart= (document.dir==='rtl'||document.documentElement.dir==='rtl'? (window.innerWidth-r.right) : r.left)+'px';
-  m.innerHTML=`${can.edit()?`<button data-go="settings">⚙️ الإعدادات</button>`:''}<button data-go="comp">📊 التقرير الشامل (مكين)</button><button data-go="lang">🌐 ${LANG==='en'?'العربية':'English'}</button><button data-go="out" style="color:#d93025">↩ خروج</button>`;
+  m.innerHTML=`${can.edit()?`<button data-go="settings">⚙️ الإعدادات</button>`:''}<button data-go="comp">📊 التقرير الشامل (مكين)</button><button data-go="lang">🌐 ${LANG==='en'?'العربية':'English'}</button><button data-go="bio">👤 ${MBIO.get()&&S.user&&MBIO.get().email===S.user.email?'إيقاف البصمة':'الدخول بالبصمة'}</button><button data-go="out" style="color:#d93025">↩ خروج</button>`;
   document.body.appendChild(m);
-  m.onclick=ev=>{ const b=ev.target.closest('[data-go]'); if(!b) return; m.remove(); const g=b.dataset.go; if(g==='out') $('#logoutBtn').click(); else if(g==='lang') setLang(LANG==='en'?'ar':'en'); else show(g); }; });
+  m.onclick=ev=>{ const b=ev.target.closest('[data-go]'); if(!b) return; m.remove(); const g=b.dataset.go; if(g==='out') $('#logoutBtn').click(); else if(g==='bio') bioToggleMenu(); else if(g==='lang') setLang(LANG==='en'?'ar':'en'); else show(g); }; });
 document.addEventListener('click', e=>{ const m=$('#uMenu'); if(m && !e.target.closest('#uMenu')) m.remove(); });
 document.addEventListener('click', e=>{ if(e.target.matches('[data-close]')) e.target.closest('dialog').close(); });
 
@@ -2297,7 +2298,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2027.01.02-2';
+const APP_VER='2027.01.02-3';
 /* ===== رفع الملفات الكبيرة على دفعات (TUS) — يكمل من حيث توقف لو انقطع النت ===== */
 const TUS_CHUNK=6*1024*1024;
 async function tusUpload(path, blob, contentType, o){ o=o||{};
@@ -4775,14 +4776,57 @@ $('#wipeLocal').onclick = async()=>{ if(!confirm('مسح كل البيانات �
 $('#refreshBtn').onclick = async()=>{ await DB.loadAll(); buildSiteIdx(); render(); toast('تم التحديث'); };
 
 /* ================== الدخول ================== */
+/* ===== الدخول ببصمة الوجه / الإصبع (بيانات الدخول مشفّرة في الجهاز ولا تُفك إلا بعد تحقق الجهاز) ===== */
+const MBIO={ key:'ms_bio',
+  get(){ try{ return JSON.parse(localStorage.getItem(this.key)||'null'); }catch(e){ return null; } },
+  async supported(){ try{ return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }catch(e){ return false; } },
+  rnd(n){ return crypto.getRandomValues(new Uint8Array(n)); }, b64(u){ return btoa(String.fromCharCode(...new Uint8Array(u))); }, unb64(x){ return Uint8Array.from(atob(x),c=>c.charCodeAt(0)); },
+  db(){ return new Promise((res,rej)=>{ const r=indexedDB.open('nwc-bio',1); r.onupgradeneeded=()=>r.result.createObjectStore('keys',{keyPath:'id'}); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); },
+  async putKey(k){ const d=await this.db(); await new Promise((r,j)=>{ const t=d.transaction('keys','readwrite'); t.objectStore('keys').put({id:'main',k}); t.oncomplete=r; t.onerror=()=>j(t.error); }); },
+  async getKey(){ const d=await this.db(); return new Promise(r=>{ const q=d.transaction('keys').objectStore('keys').get('main'); q.onsuccess=()=>r(q.result&&q.result.k); q.onerror=()=>r(null); }); },
+  async enable(email,password,name){
+    const cred=await navigator.credentials.create({publicKey:{challenge:this.rnd(32), rp:{name:'منصة المبادرات والمعاينات'}, user:{id:this.rnd(16), name:email, displayName:name||email},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}], authenticatorSelection:{authenticatorAttachment:'platform', userVerification:'required', residentKey:'preferred'}, timeout:60000, attestation:'none'}});
+    const k=await crypto.subtle.generateKey({name:'AES-GCM',length:256}, false, ['encrypt','decrypt']); await this.putKey(k);
+    const iv=this.rnd(12); const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv}, k, new TextEncoder().encode(JSON.stringify({email,password})));
+    localStorage.setItem(this.key, JSON.stringify({email, cid:this.b64(cred.rawId), iv:this.b64(iv), ct:this.b64(ct)})); },
+  async unlock(){ const b=this.get(); if(!b) throw new Error('none');
+    await navigator.credentials.get({publicKey:{challenge:this.rnd(32), allowCredentials:[{type:'public-key', id:this.unb64(b.cid)}], userVerification:'required', timeout:60000}});
+    const k=await this.getKey(); if(!k) throw new Error('nokey');
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:this.unb64(b.iv)}, k, this.unb64(b.ct)))); },
+  off(){ localStorage.removeItem(this.key); } };
+let _bioPw=null;
+function bioPaint(){ const b=MBIO.get(), el=$('#bioLogin'); if(!el) return; el.hidden=!b; if(b){ el.innerHTML=`👤 الدخول ببصمة الوجه أو الإصبع<div class="mini" style="font-weight:400;opacity:.85">${esc(b.email)}</div>`; if(!$('#lEmail').value) $('#lEmail').value=b.email; } }
+async function bioLoginMain(){ const el=$('#bioLogin'); el.disabled=true; loginMsg('جاري التحقق…');
+  try{ const c=await MBIO.unlock(); const {error}=await sb.auth.signInWithPassword({email:c.email, password:c.password});
+    if(error){ MBIO.off(); bioPaint(); return loginMsg('تغيّرت كلمة المرور. ادخل بكلمة المرور الجديدة وفعّل البصمة من جديد'); }
+    loginMsg(''); await afterLogin(); }
+  catch(e){ loginMsg(e.name==='NotAllowedError'?'':'تعذر التحقق بالبصمة، ادخل بكلمة المرور'); if(e.message==='nokey'){ MBIO.off(); bioPaint(); } }
+  finally{ el.disabled=false; } }
+async function bioOffer(){ if(!_bioPw || !(await MBIO.supported())) return; const email=S.user&&S.user.email; if(!email) return;
+  const cur=MBIO.get(); if(cur && cur.email===email){ _bioPw=null; return; } if(localStorage.getItem('ms_bio_asked_'+email)) { _bioPw=null; return; }
+  localStorage.setItem('ms_bio_asked_'+email,'1');
+  const bar=document.createElement('div'); bar.style.cssText='position:fixed;bottom:calc(env(safe-area-inset-bottom) + 86px);left:12px;right:12px;z-index:85;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;gap:10px;align-items:center';
+  bar.innerHTML=`<span style="font-size:30px">👤</span><div style="flex:1"><b>الدخول بالبصمة</b><div class="mini">تدخل المرة الجاية ببصمة الوجه أو الإصبع بدل كلمة المرور</div></div><button class="btn sm pri" id="bioYes">تفعيل</button><button class="btn sm" id="bioNo">لاحقاً</button>`;
+  document.body.appendChild(bar);
+  $('#bioNo').onclick=()=>{ _bioPw=null; bar.remove(); };
+  $('#bioYes').onclick=async()=>{ try{ await MBIO.enable(email,_bioPw,S.userName); toast('تم تفعيل الدخول بالبصمة ✓'); }catch(e){ if(e.name!=='NotAllowedError') toast('تعذر تفعيل البصمة على هذا الجهاز'); } _bioPw=null; bar.remove(); }; }
+async function bioToggleMenu(){ const email=S.user&&S.user.email; const cur=MBIO.get();
+  if(cur && cur.email===email){ if(confirm('إيقاف الدخول بالبصمة على هذا الجهاز؟')){ MBIO.off(); toast('تم إيقاف البصمة'); } return; }
+  if(!(await MBIO.supported())) return toast('الجهاز ما يدعم الدخول بالبصمة');
+  const pw=prompt('لتفعيل البصمة اكتب كلمة المرور مرة وحدة:'); if(!pw) return;
+  const {error}=await sb.auth.signInWithPassword({email, password:pw}); if(error) return toast('كلمة المرور غير صحيحة');
+  try{ await MBIO.enable(email,pw,S.userName); toast('تم تفعيل الدخول بالبصمة ✓'); }catch(e){ if(e.name!=='NotAllowedError') toast('تعذر تفعيل البصمة على هذا الجهاز'); } }
 function loginMsg(t){ $('#loginMsg').textContent=t; }
+$('#bioLogin').onclick=bioLoginMain; bioPaint();
 $('#toReg').onclick=()=>{ $('#loginForm').hidden=true; $('#regForm').hidden=false; $('#loginTitle').textContent='طلب حساب جديد'; loginMsg(''); };
 $('#toLogin').onclick=()=>{ $('#loginForm').hidden=false; $('#regForm').hidden=true; $('#loginTitle').textContent='تسجيل الدخول'; loginMsg(''); };
 $('#lBtn').onclick=async()=>{
   loginMsg('جاري الدخول…');
   const {error}=await sb.auth.signInWithPassword({email:$('#lEmail').value.trim(), password:$('#lPass').value});
   if(error) return loginMsg('تعذر الدخول: تأكد من البريد وكلمة المرور');
-  await afterLogin();
+  _bioPw=$('#lPass').value; $('#lPass').value='';
+  await afterLogin(); setTimeout(bioOffer,1200);
 };
 $('#rBtn').onclick=async()=>{
   const name=$('#rName').value.trim(), email=$('#rEmail').value.trim(), pass=$('#rPass').value;

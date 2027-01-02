@@ -200,7 +200,7 @@ async function boot(){
   if(!m || !m.approved){ $('#app').innerHTML=`<div class="card" style="margin-top:20px"><h2>بانتظار الموافقة</h2><p>حسابك (${esc(S.user.email)}) بانتظار موافقة مدير المبادرة.</p><button class="btn" id="out">خروج</button></div>`; $('#out').onclick=logout; return; }
   S.member=m; viewHome(); syncAll().then(pullMine); cleanupLocal();
 }
-async function logout(){ const p=(await IDB.all('recs')).filter(r=>r.status!=='sent'); if(p.length && !confirm(`فيه ${p.length} رصدة ما انرسلت. الخروج ما يحذفها، بس ما بتنرسل لين تدخل مرة ثانية. متأكد؟`)) return; await sb.auth.signOut(); viewLogin(); }
+async function logout(){ const p=(await IDB.all('recs')).filter(r=>r.status!=='sent'); if(p.length && !confirm(`فيه ${p.length} معاملة ما انرسلت. الخروج ما يحذفها، بس ما بتنرسل لين تدخل مرة ثانية. متأكد؟`)) return; await sb.auth.signOut(); viewLogin(); }
 
 /* ===== الرئيسية ===== */
 async function viewHome(){
@@ -208,10 +208,10 @@ async function viewHome(){
   const recs=(await IDB.all('recs')).filter(r=>r.owner===S.user.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
   const td=recs.filter(r=>r.visit_date===today()), pend=recs.filter(r=>r.status!=='sent');
   $('#app').innerHTML=`<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>${esc(S.member.full_name||S.user.email)}</b><div class="hint">${esc(ROLE_NAMES[S.member.role]||'')}</div></div><button class="btn" id="bioT" style="padding:8px 12px" hidden></button><button class="btn" id="out" style="padding:8px 12px">خروج</button></div>
-    <div class="kpis"><div><b>${td.length}</b><small>رصدات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
-    ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} رصدة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
-    <div class="card"><h3>رصداتي</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
-      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي رصدة بعد.</p>'}</div>
+    <div class="kpis"><div><b>${td.length}</b><small>معاملات اليوم</small></div><div><b>${td.filter(r=>r.rec_kind==='مخالفة').length}</b><small>مخالفات اليوم</small></div><div><b style="color:${pend.length?'var(--amber)':'var(--teal)'}">${pend.length}</b><small>بانتظار الإرسال</small></div></div>
+    ${pend.length? `<div class="card" style="background:#fff4e0"><b>${pend.length} معاملة محفوظة في الجوال</b><div class="hint">${navigator.onLine?'جاري إرسالها…':'بتنرسل تلقائياً أول ما يرجع الإنترنت'}</div>${navigator.onLine?'<button class="btn" id="syncNow" style="margin-top:8px">إرسال الآن</button>':''}</div>`:''}
+    <div class="card"><h3>أعمالي المنجزة</h3>${recs.length? recs.slice(0,60).map(r=>`<div class="rec" data-open="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(r.rec_kind)} · ${esc(r.district||'—')}</b><small>${esc(r.hesr_no||r.meter_no||'بدون رقم')} · ${esc(r.visit_date)} · ${r.photos.length} مرفق${r.err?` · <span style="color:var(--red)">${esc(r.err)}</span>`:''}</small></div>
+      <span class="pill ${r.rec_kind==='مخالفة'?'p-v':'p-i'}">${esc(r.result||'')}</span><span class="pill ${r.status==='sent'?'p-ok':r.err?'p-err':'p-wait'}">${r.status==='sent'?'✓ أُرسلت':'⏳ محفوظة'}</span><span style="color:var(--muted);font-size:18px">‹</span></div>`).join('') : '<p class="hint">ما سجلت أي معاملة بعد.</p>'}</div>
     <div class="foot"><button class="btn pri big" id="newRec">＋ معاملة جديدة</button></div>`;
   $$('[data-open]').forEach(el=>el.onclick=()=>viewRec(el.dataset.open));
   $('#out').onclick=logout; $('#newRec').onclick=()=>viewForm();
@@ -222,7 +222,7 @@ async function viewHome(){
       try{ await BIO.enable(S.user.email,pw); toast('تم تفعيل الدخول بالبصمة ✓'); viewHome(); }catch(e){ if(e.name!=='NotAllowedError') toast('تعذر تفعيل البصمة على هذا الجوال',4000); } }; }); if($('#syncNow')) $('#syncNow').onclick=()=>syncAll(true);
 }
 
-/* ===== جلب رصداتي من المنصة (لو انمسح التطبيق أو تغيّر الجوال) ===== */
+/* ===== جلب أعمالي المنجزة من المنصة (لو انمسح التطبيق أو تغيّر الجوال) ===== */
 let pulling=false;
 async function pullMine(){
   if(pulling || !navigator.onLine || !sb || !S.user) return; pulling=true;
@@ -234,14 +234,14 @@ async function pullMine(){
     const local=await IDB.all('recs'); const have=new Set(local.map(r=>r.id)), srv=new Set(ids); let changed=false;
     for(const v of data){ if(have.has(v.id)) continue; changed=true;
       await IDB.put('recs',{...v, rec_kind:v.rec_kind||'معاينة', owner:S.user.id, owner_name:S.member.full_name, role:S.member.role, status:'sent', visit_ok:true, photos:(media[v.id]||[]).map(x=>x.id), sentPhotos:(media[v.id]||[]).map(x=>x.id), paths:Object.fromEntries((media[v.id]||[]).map(x=>[x.id,x.path])), hesr_no:v.hesr_no||'', meter_no:v.meter_no||'', account_no:v.account_no||'', meter_reading:v.meter_reading||''}); }
-    /* رصدات انحذفت من المنصة: نشيلها من القائمة */
+    /* معاملات انحذفت من المنصة: نشيلها من القائمة */
     for(const r of local){ if(r.owner===S.user.id && r.status==='sent' && r.created_at>=since && !srv.has(r.id)){ await IDB.del('recs',r.id); changed=true; } }
     if(changed && !$('#save') && !$('#del')) viewHome();
   }catch(e){} finally{ pulling=false; }
 }
 
 function paintProg(r){ const el=document.querySelector(`[data-open="${r.id}"] small`); if(el && r.prog) el.textContent=r.prog; }
-/* ===== تفاصيل الرصدة والحذف ===== */
+/* ===== تفاصيل المهمة والحذف ===== */
 const DEL_HOURS=24;
 function canDel(r){ return r.status!=='sent' || S.member.role==='admin' || (Date.now()-new Date(r.created_at).getTime() < DEL_HOURS*3600e3); }
 async function viewRec(id){
@@ -250,10 +250,10 @@ async function viewRec(id){
   const pend=r.status!=='sent', big=imgs.filter(x=>(r.skipped||[]).includes(x.id)||x.broken);
   const V=r.viol||{}; const rows=[['النوع',r.rec_kind],['المحافظة / الحي',`${r.governorate} · ${r.district}`],['رقم الحصر',r.hesr_no],['رقم العداد',r.meter_no],['رقم الحساب',r.account_no],['قراءة العداد',r.meter_reading],['النتيجة',r.result],['التسريب',r.leak===true?'يوجد':r.leak===false?'لا يوجد':''],['المحبس',r.valve],['حالة العداد',r.meter_condition],['العقار',r.property],
     ['نوع المخالفة',V.type],['الوصف',V.desc],['المخالف',V.known?(V.known+(V.name?' — '+V.name:'')):''],['رقم المخالفة',V.no||r.viol_no],['الإجراء',V.action],['الموقع',`${r.lat}, ${r.lng} ${r.loc_src==='paste'?'(ملصق)':r.loc_src==='map'?'(من الخريطة)':r.gps_acc!=null?'(±'+r.gps_acc+' م)':''}`],['التاريخ',new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn')]].filter(x=>x[1]);
-  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل الرصدة</h2></div>
+  $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">تفاصيل المهمة</h2></div>
     <div class="card"><span class="pill ${r.status==='sent'?'p-ok':'p-wait'}">${r.status==='sent'?'✓ أُرسلت للمنصة':'⏳ محفوظة في الجوال'}</span>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin-top:10px;font-size:14px">${rows.map(([l,x])=>`<span class="hint">${l}</span><b style="word-break:break-word">${esc(x)}</b>`).join('')}</div>
-      ${r.status!=='sent'? `<p class="hint" style="margin-top:10px">انرسل ${(r.sentPhotos||[]).length} من ${r.photos.length} مرفق${r.visit_ok?' · بيانات الرصدة وصلت المنصة':''}</p>${r.err_raw?`<p class="err" dir="ltr" style="font-size:12px;text-align:left">${esc(r.err_raw)}</p>`:''}`:''}
+      ${r.status!=='sent'? `<p class="hint" style="margin-top:10px">انرسل ${(r.sentPhotos||[]).length} من ${r.photos.length} مرفق${r.visit_ok?' · بيانات المعاملة وصلت المنصة':''}</p>${r.err_raw?`<p class="err" dir="ltr" style="font-size:12px;text-align:left">${esc(r.err_raw)}</p>`:''}`:''}
       ${(r.skipped||[]).length? `<p class="err">${r.skipped.length} مرفق ما انرسل لأنه أكبر من الحد المسموح في الخادم. بلّغ مدير المبادرة يرفع الحد من إعدادات التخزين.</p>`:''}
       ${r.notes&&!r.viol?`<p class="hint" style="margin-top:10px">${esc(r.notes)}</p>`:''}
       ${pend&&big.length?`<div class="err" style="margin-top:10px">${big.length} مرفق ما ينرفع (تالف في الجوال أو أكبر من الحد). احذفه وأضفه من جديد من الأستديو. <button type="button" class="btn red" id="rmBig" style="padding:6px 10px;margin-top:6px">🗑️ حذف المرفقات المتعطلة</button></div>`:''}
@@ -262,8 +262,8 @@ async function viewRec(id){
         ${pend&&!x.sent?`<button type="button" data-rmp="${x.id}" title="حذف المرفق">×</button>`:''}</div>`).join('')}</div>${pend?'<p class="hint">اضغط × لحذف أي مرفق ما انرسل بعد.</p>':''}`:(r.status==='sent'?'<p class="hint">الصور محفوظة في المنصة.</p>':'')}</div>
     <button class="btn big" id="shWa" style="background:#25d366;border-color:#25d366;color:#fff;margin-bottom:8px">📤 مشاركة في قروب الواتساب</button>
     <button class="btn big" id="shCopy" style="margin-bottom:12px">📋 نسخ نص المعاملة</button>
-    ${canDel(r)? `<button class="btn red big" id="del">🗑️ حذف الرصدة</button><p class="hint" style="text-align:center">${r.status==='sent'? (S.member.role==='admin'?'بتنحذف من المنصة نهائياً مع صورها.':`بتنحذف من المنصة مع صورها. الحذف متاح خلال ${DEL_HOURS} ساعة من التسجيل.`) : 'الرصدة ما انرسلت بعد، بتنحذف من الجوال.'}</p>`
-      : `<p class="hint" style="text-align:center">مضى أكثر من ${DEL_HOURS} ساعة على الرصدة، وحذفها صار من صلاحية مدير المبادرة في المنصة.</p>`}`;
+    ${canDel(r)? `<button class="btn red big" id="del">🗑️ حذف المعاملة</button><p class="hint" style="text-align:center">${r.status==='sent'? (S.member.role==='admin'?'بتنحذف من المنصة نهائياً مع صورها.':`بتنحذف من المنصة مع صورها. الحذف متاح خلال ${DEL_HOURS} ساعة من التسجيل.`) : 'المعاملة ما انرسلت بعد، بتنحذف من الجوال.'}</p>`
+      : `<p class="hint" style="text-align:center">مضى أكثر من ${DEL_HOURS} ساعة على المعاملة، وحذفها صار من صلاحية مدير المبادرة في المنصة.</p>`}`;
   $('#back').onclick=viewHome;
   $('#shCopy').onclick=()=>copyRecText(r);
   { let prepared=null; const loc=[]; for(const pid of r.photos){ const p=await IDB.get('photos',pid); if(p) loc.push({blob:p.blob, kind:p.kind, ext:p.ext, mime:p.mime}); }
@@ -278,13 +278,13 @@ async function viewRec(id){
           const {data}=await sb.storage.from(CONFIG.BUCKET).download(path); if(data){ out.push({blob:data, kind:isV?'video':'image', ext, mime:isV?(ext==='mov'?'video/quicktime':'video/mp4'):'image/jpeg'}); isV?nV++:nI++; } } }catch(e){}
       prepared=out; b.disabled=false; b.textContent=`📤 جاهز (${nI} صورة${nV?' + '+nV+' فيديو':''}) — اضغط للمشاركة`; }; }
   const rmAtt=async ids=>{ const need=r.rec_kind==='مخالفة'?2:1; const left=r.photos.filter(x=>!ids.includes(x)).length;
-    if(left<need && !confirm(`بيبقى ${left} مرفق فقط، و${r.rec_kind==='مخالفة'?'المخالفة تحتاج مرفقين':'الرصدة تحتاج مرفق واحد'}. تكمل الحذف؟`)) return;
+    if(left<need && !confirm(`بيبقى ${left} مرفق فقط، و${r.rec_kind==='مخالفة'?'المخالفة تحتاج مرفقين':'المعاملة تحتاج مرفق واحد'}. تكمل الحذف؟`)) return;
     for(const id of ids){ await IDB.del('photos',id).catch(()=>{}); }
     r.photos=r.photos.filter(x=>!ids.includes(x)); if(r.paths) ids.forEach(id=>delete r.paths[id]); r.skipped=(r.skipped||[]).filter(x=>!ids.includes(x)); r.broken=(r.broken||[]).filter(x=>!ids.includes(x)); r.sentPhotos=(r.sentPhotos||[]).filter(x=>!ids.includes(x)); r.err=null; r.err_raw=null;
     await IDB.put('recs',r); toast(ids.length>1?`انحذف ${ids.length} مرفق`:'انحذف المرفق'); viewRec(r.id); syncAll(); };
-  $$('[data-rmp]').forEach(b=>b.onclick=()=>{ if(confirm('حذف هذا المرفق من الرصدة؟')) rmAtt([b.dataset.rmp]); });
-  if($('#rmBig')) $('#rmBig').onclick=()=>{ if(confirm(`حذف ${big.length} مرفق كبير من الرصدة؟`)) rmAtt(big.map(x=>x.id)); };
-  if($('#del')) $('#del').onclick=async()=>{ if(!confirm('متأكد تبي تحذف هذي الرصدة؟ ما تقدر ترجعها.')) return; const b=$('#del'); b.disabled=true; b.textContent='جاري الحذف…';
+  $$('[data-rmp]').forEach(b=>b.onclick=()=>{ if(confirm('حذف هذا المرفق من المعاملة؟')) rmAtt([b.dataset.rmp]); });
+  if($('#rmBig')) $('#rmBig').onclick=()=>{ if(confirm(`حذف ${big.length} مرفق كبير من المعاملة؟`)) rmAtt(big.map(x=>x.id)); };
+  if($('#del')) $('#del').onclick=async()=>{ if(!confirm('متأكد تبي تحذف هذي المعاملة؟ ما تقدر ترجعها.')) return; const b=$('#del'); b.disabled=true; b.textContent='جاري الحذف…';
     try{ if(r.status==='sent' || r.visit_ok){ if(!navigator.onLine) throw new Error('offline');
         const paths=[]; r.photos.forEach(pid=>paths.push((r.paths&&r.paths[pid])||`${r.id}/${pid}.jpg`,`${r.id}/${pid}_t.jpg`));
         if(paths.length) await sb.storage.from(CONFIG.BUCKET).remove(paths).catch(()=>{});
@@ -292,8 +292,8 @@ async function viewRec(id){
         const q=await sb.from('survey_visits').delete().eq('id',r.id).select('id'); if(q.error) throw q.error;
         if(!q.data || !q.data.length){ const c=await sb.from('survey_visits').select('id').eq('id',r.id).maybeSingle(); if(c.data) throw new Error('denied'); } }
       for(const pid of r.photos) await IDB.del('photos',pid).catch(()=>{}); await IDB.del('recs',r.id);
-      toast('انحذفت الرصدة ✓'); viewHome(); }
-    catch(e){ b.disabled=false; b.textContent='🗑️ حذف الرصدة'; toast(e.message==='offline'?'الحذف من المنصة يحتاج إنترنت':e.message==='denied'?'ما عندك صلاحية حذف هذي الرصدة من المنصة':'تعذر الحذف: '+(e.message||''),4500); } };
+      toast('انحذفت المعاملة ✓'); viewHome(); }
+    catch(e){ b.disabled=false; b.textContent='🗑️ حذف المعاملة'; toast(e.message==='offline'?'الحذف من المنصة يحتاج إنترنت':e.message==='denied'?'ما عندك صلاحية حذف هذي المعاملة من المنصة':'تعذر الحذف: '+(e.message||''),4500); } };
 }
 
 /* ===== GPS ===== */
@@ -366,7 +366,7 @@ async function openVideoRecorder(){
     rec.start(1000); t0=Date.now(); btn.style.borderRadius='16px'; btn.style.transform='scale(.8)'; $('#vrFlip').disabled=true; };
 }
 
-/* ===== نموذج الرصدة ===== */
+/* ===== نموذج المعاملة ===== */
 function viewForm(){
   const last=lsGet('fs_last',{});
   S.form={ id:uid(), rec_kind:'معاينة', governorate:last.governorate||'حفر الباطن', district:last.district||'', result:'', leak:null, valve:'', meter_condition:'', prop_type:'', prop_state:'', viol:{known:'غير معلوم'} };
@@ -422,7 +422,7 @@ async function openMapPicker(){ const F=S.form;
 function seg(name, opts, cur, cls=''){ return `<div class="seg ${cls}" data-seg="${name}">${opts.map(o=>`<button type="button" data-v="${esc(o)}" class="${cur===o?'on':''}">${esc(o)}</button>`).join('')}</div>`; }
 function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   $('#app').innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button class="btn" id="back" style="padding:8px 12px">→ رجوع</button><h2 style="margin:0">معاملة جديدة</h2></div>
-  <div class="card"><div class="hint req" style="margin-bottom:6px">نوع الرصدة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
+  <div class="card"><div class="hint req" style="margin-bottom:6px">نوع المعاملة</div>${seg('rec_kind',['معاينة','مخالفة'],F.rec_kind,'kind')}
     <div class="hint req" style="margin-bottom:6px">الموقع</div>${seg('loc_mode',['📡 موقعي الحالي','📋 لصق','🗺️ الخريطة'],F.loc_mode)}
     ${!F.loc_mode? `<div class="hint">الموقع ما يتحدد إلا لما تختار: «موقعي الحالي» من GPS الجوال، أو «لصق» إحداثية، أو «الخريطة».</div>` : F.loc_mode==='📡 موقعي الحالي'? `<div class="gps" id="gps"></div>` : F.loc_mode==='📋 لصق'? `
       <div style="display:flex;gap:6px"><input class="in" id="locIn" dir="ltr" placeholder="رابط قوقل ماب أو 28.4321, 45.9701" value="${esc(F.loc_raw||'')}"><button type="button" class="btn" id="locPaste" style="white-space:nowrap">📋 لصق</button></div>
@@ -468,7 +468,7 @@ function renderForm(){ const F=S.form, isV=F.rec_kind==='مخالفة';
   if($('#locIn')){ const apply=()=>{ F.loc_raw=$('#locIn').value; const r=parseLoc(F.loc_raw); if(r&&r.lat){ F.mlat=r.lat; F.mlng=r.lng; F.loc_src='paste'; } else { F.mlat=F.mlng=null; } paintLoc(r); };
     $('#locIn').oninput=apply; $('#locPaste').onclick=async()=>{ try{ $('#locIn').value=await navigator.clipboard.readText(); apply(); }catch(e){ toast('اضغط مطولاً داخل الخانة واختر «لصق»',3500); } }; if(F.loc_raw) apply(); }
   if($('#mapOpen')) $('#mapOpen').onclick=openMapPicker;
-  $('#back').onclick=()=>{ if((S.photos.length || F.hesr_no || F.meter_no) && !confirm('تجاهل الرصدة؟')) return; viewHome(); };
+  $('#back').onclick=()=>{ if((S.photos.length || F.hesr_no || F.meter_no) && !confirm('تجاهل المعاملة؟')) return; viewHome(); };
   $$('[data-k]').forEach(el=>el.oninput=el.onchange=()=>{ F[el.dataset.k]=el.value; if(el.dataset.k==='governorate'){ F.district=''; renderForm(); } });
   $$('[data-multi] button').forEach(b=>b.onclick=()=>{ const k=b.parentNode.dataset.multi, v=b.dataset.v; const a=F.viol[k]=F.viol[k]||[]; const i=a.indexOf(v); if(i>=0) a.splice(i,1); else a.push(v);
     b.classList.toggle('on',i<0); b.textContent=(i<0?'✓ ':'')+v; });
@@ -607,7 +607,7 @@ async function sendOne(r){
     source:'field', rec_kind:r.rec_kind, viol:r.viol, gps_acc:r.gps_acc, owner:r.owner };
   if(!r.visit_ok){
     let q=await sb.from('survey_visits').insert(row);
-    if(q.error && q.error.code==='23505' && !/pkey/.test(q.error.message||'')){ /* رقم الحصر/العداد مسجل في معاينة سابقة: نحفظ الرصدة ونكتب الرقم في الملاحظات */
+    if(q.error && q.error.code==='23505' && !/pkey/.test(q.error.message||'')){ /* رقم الحصر/العداد مسجل في معاينة سابقة: نحفظ المعاملة ونكتب الرقم في الملاحظات */
       const r2={...row, notes:[row.notes, row.hesr_no?'رقم الحصر: '+row.hesr_no:'', row.meter_no?'رقم العداد: '+row.meter_no:'', '(سبق تسجيله في معاينة سابقة)'].filter(Boolean).join(' · '), hesr_no:null, meter_no:null};
       q=await sb.from('survey_visits').insert(r2); }
     if(q.error && !(q.error.code==='23505' && /pkey/.test(q.error.message||''))) throw q.error;
@@ -626,7 +626,7 @@ async function sendOne(r){
     const up={error:upErr? {message:String(upErr.message||upErr), statusCode:/413/.test(String(upErr.message))?413:undefined} : null};
     if(up.error && !/exists|Duplicate/i.test(up.error.message||'')){
       const em=String(up.error.message||up.error.error||up.error.statusCode||'');
-      /* ملف أكبر من الحد المسموح في الخادم: نتجاوزه ونكمل باقي المرفقات بدل ما تتعطل الرصدة كلها */
+      /* ملف أكبر من الحد المسموح في الخادم: نتجاوزه ونكمل باقي المرفقات بدل ما تتعطل المعاملة كلها */
       if(/too large|payload|413|exceeded|maximum allowed size/i.test(em) || up.error.statusCode==413 || up.error.statusCode=='413'){
         r.skipped=r.skipped||[]; if(!r.skipped.includes(pid)) r.skipped.push(pid); r.sentPhotos.push(pid); await IDB.put('recs',r); continue; }
       const e=new Error(em||'upload'); e.stage='upload'; throw e; }
@@ -648,11 +648,11 @@ async function syncAll(manual){
       r.err= /BROKEN/.test(m)? 'فيه مرفق تالف في الجوال، افتح المعاملة واحذفه' : /No content|EMPTY_FILE/i.test(m)? 'مرفق فاضي، افتح المعاملة واحذفه' : /JWT|auth|token/i.test(m)? 'انتهت الجلسة، سجل دخول من جديد' : /permission|policy|row-level|security/i.test(m)? 'الحساب ما عنده صلاحية الإرسال' : /fetch|network|Load failed|timed? ?out|abort/i.test(m)? 'الإنترنت ضعيف، بيعيد المحاولة' : 'تعذر الإرسال، بيعيد المحاولة';
       r.err_raw=(e.stage?e.stage+': ':'')+m.slice(0,200); r.prog=null; await IDB.put('recs',r); } } }
   finally{ S.syncing=false; }
-  if(ok||bad||manual){ if(ok) toast(`انرسلت ${ok} رصدة للمنصة ✓`); else if(bad) toast('تعذر إرسال بعض الرصدات، بيعيد المحاولة تلقائياً',4000); if($('#newRec')) viewHome(); }
+  if(ok||bad||manual){ if(ok) toast(`انرسلت ${ok} معاملة للمنصة ✓`); else if(bad) toast('تعذر إرسال بعض المعاملات، بيعيد المحاولة تلقائياً',4000); if($('#newRec')) viewHome(); }
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.02-f1';
+const APP_VER='2027.01.02-f2';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});

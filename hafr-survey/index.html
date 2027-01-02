@@ -2121,10 +2121,10 @@ async function syncTasks(force){
     S.tasks.forEach(t=>{ if(t.status==='done' || want.has(t.id)) return;
       let v=null; if(t.src==='site') v=visBySite.get(t.src_id); else if(t.src==='req'){ const it=(S.reqItems||[]).find(i=>i.id===t.src_id); if(it && it.visit_id) v=visById.get(it.visit_id); if(it && !v && it.status!=='pending') v={id:null, created_by:'بيانات المنصة', created_at:it.done_at, result:''}; }
       if(v) close.push({...t, status:'done', done_name:t.done_name||v.created_by||'', done_role:t.done_role||'منصة', done_at:v.created_at||new Date().toISOString(), visit_id:v.id||t.visit_id||null, result:v.result||t.result||null, closed_note:'أُنجزت من بيانات المنصة', updated_at:new Date().toISOString()});
-      else if(t.status==='open') del.push(t.id); });
+      else del.push(t.id); });  /* مصدر المهمة انحذف (ملف أو طلب ملغي): تنحذف المهمة ولو كانت مستلمة */
     for(let i=0;i<ins.length;i+=500){ const {error}=await sb.from('survey_tasks').upsert(ins.slice(i,i+500),{onConflict:'id', ignoreDuplicates:true}); if(error) throw error; }
     for(let i=0;i<close.length;i+=300){ const {error}=await sb.from('survey_tasks').upsert(close.slice(i,i+300),{onConflict:'id'}); if(error) throw error; }
-    if(can.admin()) for(let i=0;i<del.length;i+=300){ await sb.from('survey_tasks').delete().in('id',del.slice(i,i+300)).eq('status','open'); }
+    if(can.admin()) for(let i=0;i<del.length;i+=300){ await sb.from('survey_tasks').delete().in('id',del.slice(i,i+300)).neq('status','done'); }
     if(ins.length||close.length||del.length) S.tasks=await DB.fetchAll('survey_tasks','*','created_at',1000);
   }catch(e){ console.warn('syncTasks',e); } finally{ taskSyncing=false; }
   if(S.tab==='reports') renderTasksBox();
@@ -2298,7 +2298,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2027.01.02-3';
+const APP_VER='2027.01.02-4';
 /* ===== رفع الملفات الكبيرة على دفعات (TUS) — يكمل من حيث توقف لو انقطع النت ===== */
 const TUS_CHUNK=6*1024*1024;
 async function tusUpload(path, blob, contentType, o){ o=o||{};
@@ -3981,7 +3981,7 @@ function openReq(id){
   if($('#rqSent')) $('#rqSent').onclick=()=>{ const d=prompt('تاريخ الرد (YYYY-MM-DD)', today()); if(!d) return; sv({sent_at:/^\d{4}-\d{2}-\d{2}$/.test(d)?d:today(), sent_by:S.userName||''}); };
   if($('#rqUnsent')) $('#rqUnsent').onclick=()=>sv({sent_at:null, sent_by:null});
   if($('#rqEdit')) $('#rqEdit').onclick=()=>reqForm(r.kind, r);
-  if($('#rqDel')) $('#rqDel').onclick=async()=>{ if(!confirm(`حذف الطلب ${r.ref_no} وكل مواقعه؟ (المعاينات لا تُحذف)`)) return; await DB.deleteRequest(r); REQ_IDX=null; $('#rqDlg').close(); toast('تم الحذف'); render(); };
+  if($('#rqDel')) $('#rqDel').onclick=async()=>{ if(!confirm(`حذف الطلب ${r.ref_no} وكل مواقعه؟ (المعاينات لا تُحذف)`)) return; await DB.deleteRequest(r); REQ_IDX=null; syncTasks(true); $('#rqDlg').close(); toast('تم الحذف'); render(); };
   if($('#rqOrig')) $('#rqOrig').onclick=async()=>{ try{ const u=await DB.reqFileUrl(r); if(u) window.open(u,'_blank'); else toast('الملف غير متوفر'); }catch(e){ toast(e.message); } };
   $('#rqPdf').onclick=()=>reqReplyPDF(r, $('#rqPdf')); $('#rqXl').onclick=()=>reqReplyExcel(r, $('#rqXl'));
   if(!$('#rqDlg').open) $('#rqDlg').showModal();

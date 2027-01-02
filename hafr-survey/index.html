@@ -2099,20 +2099,22 @@ function scopeText(g,d){ const rs=($('#rRes')||{}).value; const n=d? String(d).s
 function periodText(f,t){ if(LANG==='en') return f||t ? `${f?fmtD(f):'Start'} – ${t?fmtD(t):'today'}` : 'Whole initiative period'; return f||t ? `من ${f?fmtD(f):'البداية'} إلى ${t?fmtD(t):'تاريخه'}` : 'كامل فترة المبادرة'; }
 /* ===== متابعة المراقبين الميدانيين (تطبيق الرصد الميداني) ===== */
 async function loadFieldMembers(){ if(S.fieldMembers || MODE!=='cloud' || !can.admin()) return S.fieldMembers||[];
-  try{ const {data}=await sb.from('survey_members').select('id,full_name,email,role,approved').in('role',FIELD_ROLES); S.fieldMembers=data||[]; }catch(_){ S.fieldMembers=[]; } return S.fieldMembers; }
+  try{ const {data}=await sb.from('survey_members').select('id,full_name,email,role,approved'); S.fieldMembers=data||[]; }catch(_){ S.fieldMembers=[]; } return S.fieldMembers; }
+const FIELD_SIDE={inspector:'مراقب الشركة', contractor:'مراقب المقاول', admin:'مدير النظام', editor:'مدخل بيانات', viewer:'اطلاع ومتابعة'};
 async function renderFieldBox(){ const box=$('#repField'); if(!box) return;
   const {list,f,t,d,g}=reportSet(); const fl=list.filter(v=>v.source==='field'); const mem=await loadFieldMembers(); const _d=new Date(), td=_d.getFullYear()+'-'+String(_d.getMonth()+1).padStart(2,'0')+'-'+String(_d.getDate()).padStart(2,'0');
   const by={}; const key=v=>v.owner||v.created_by||'—';
-  mem.filter(m=>m.approved).forEach(m=>by[m.id]={id:m.id, name:m.full_name||m.email, side:m.role==='contractor'?'مراقب المقاول':'مراقب الشركة', list:[]});
-  fl.forEach(v=>{ const k=key(v); if(!by[k]) by[k]={id:k, name:v.created_by||'—', side:v.contractor?'مراقب المقاول':'مراقب الشركة', list:[]}; by[k].list.push(v); });
+  const memById=Object.fromEntries(mem.map(m=>[m.id,m]));
+  mem.filter(m=>m.approved && FIELD_ROLES.includes(m.role)).forEach(m=>by[m.id]={id:m.id, name:m.full_name||m.email, side:FIELD_SIDE[m.role], list:[]});
+  fl.forEach(v=>{ const k=key(v); if(!by[k]){ const m=memById[k]; by[k]={id:k, name:(m&&(m.full_name||m.email))||v.created_by||'—', side: m? (FIELD_SIDE[m.role]||m.role) : (v.contractor?'مراقب المقاول':'مراقب الشركة'), list:[]}; } by[k].list.push(v); });
   const rows=Object.values(by).map(r=>{ const L=r.list; const last=L.reduce((a,v)=>(v.created_at||'')>a?(v.created_at||''):a,'');
     return {...r, n:L.length, viol:L.filter(v=>v.rec_kind==='مخالفة').length, bad:L.filter(v=>v.result===R_BAD||v.result===R_REM).length, today:L.filter(v=>v.visit_date===td).length, last, dists:[...new Set(L.map(v=>v.district).filter(Boolean))]}; })
     .sort((a,b)=>b.n-a.n || a.name.localeCompare(b.name,'ar'));
   const tot={n:fl.length, viol:fl.filter(v=>v.rec_kind==='مخالفة').length, insp:rows.filter(r=>r.n).length};
   const ago=iso=>{ if(!iso) return '—'; const m=Math.round((Date.now()-new Date(iso))/60000); return m<1? 'الآن' : m<60? `قبل ${m} د` : m<1440? `قبل ${Math.round(m/60)} س` : new Date(iso).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn'); };
   box.innerHTML=`<h3>متابعة المراقبين الميدانيين</h3><p class="rep-when">رصدات تطبيق «الرصد الميداني» خلال ${esc(periodText(f,t))} · ${esc(scopeText(g,d))}. اضغط على المراقب لعرض رصداته.</p>
-    <div class="kpis" style="margin:0 0 10px"><div class="kpi"><span>الرصدات الميدانية</span><b>${tot.n}</b></div><div class="kpi bad"><span>منها مخالفات</span><b>${tot.viol}</b></div><div class="kpi"><span>مراقبون رصدوا</span><b>${tot.insp}${mem.length?' / '+mem.filter(m=>m.approved).length:''}</b></div></div>
-    ${rows.length? `<div class="tbl-wrap"><table><thead><tr><th>المراقب</th><th>الجهة</th><th>الرصدات</th><th>مخالفات</th><th>تعديات</th><th>اليوم</th><th>آخر رصدة</th><th>الأحياء</th></tr></thead><tbody>
+    <div class="kpis" style="margin:0 0 10px"><div class="kpi"><span>الرصدات الميدانية</span><b>${tot.n}</b></div><div class="kpi bad"><span>منها مخالفات</span><b>${tot.viol}</b></div><div class="kpi"><span>مستخدمون رصدوا</span><b>${tot.insp}${mem.length?' / '+mem.filter(m=>m.approved&&FIELD_ROLES.includes(m.role)).length:''}</b></div></div>
+    ${rows.length? `<div class="tbl-wrap"><table><thead><tr><th>الاسم</th><th>الصفة</th><th>الرصدات</th><th>مخالفات</th><th>تعديات</th><th>اليوم</th><th>آخر رصدة</th><th>الأحياء</th></tr></thead><tbody>
       ${rows.map(r=>`<tr data-fins="${esc(r.id)}"><td><b>${esc(r.name)}</b></td><td>${esc(r.side)}</td><td>${r.n}</td><td>${r.viol}</td><td>${r.bad}</td><td>${r.today? '<span class="pill p-ok">'+r.today+'</span>' : '<span class="hint">0</span>'}</td><td>${ago(r.last)}</td><td class="mini">${esc(r.dists.slice(0,4).join('، '))}${r.dists.length>4?' …':''}</td></tr>
         <tr data-fexp="${esc(r.id)}" hidden><td colspan="8"><div class="section-gap" style="gap:4px">${r.list.length? r.list.slice().sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||'')).map(v=>`<div class="mini" data-fv="${v.id}" style="display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid var(--line);cursor:pointer"><span class="pill ${v.rec_kind==='مخالفة'?'p-bad':'p-n'}">${esc(v.rec_kind||'معاينة')}</span><b>${esc(v.district||'')}</b><span>${esc(v.hesr_no||v.meter_no||'')}</span><span>${esc(v.result||'')}</span><span style="margin-inline-start:auto">${v.created_at? new Date(v.created_at).toLocaleString('ar-SA-u-ca-gregory-nu-latn',{dateStyle:'short',timeStyle:'short'}):fmtD(v.visit_date)}</span></div>`).join('') : '<span class="hint">ما سجّل أي رصدة في هذي الفترة.</span>'}</div></td></tr>`).join('')}
     </tbody></table></div>
@@ -2121,8 +2123,8 @@ async function renderFieldBox(){ const box=$('#repField'); if(!box) return;
   box.querySelectorAll('[data-fv]').forEach(el=>el.onclick=ev=>{ ev.stopPropagation(); openDetail(el.dataset.fv); });
   const xb=$('#fieldXls'); if(xb) xb.onclick=()=>{ if(typeof XLSX==='undefined') return toast('مكتبة Excel لم تُحمّل، حدّث الصفحة');
     const wb=XLSX.utils.book_new(); wb.Workbook={Views:[{RTL:true}]};
-    const s1=[['المراقب','الجهة','الرصدات','مخالفات','تعديات','رصدات اليوم','آخر رصدة','الأحياء'], ...rows.map(r=>[r.name,r.side,r.n,r.viol,r.bad,r.today,r.last? new Date(r.last).toLocaleString('en-GB'):'',r.dists.join('، ')])];
-    const s2=[['المراقب','الجهة','التاريخ والوقت','النوع','المحافظة','الحي','رقم الحصر','رقم العداد','النتيجة','نوع المخالفة','المخالف','الإحداثية','الملاحظات'],
+    const s1=[['الاسم','الصفة','الرصدات','مخالفات','تعديات','رصدات اليوم','آخر رصدة','الأحياء'], ...rows.map(r=>[r.name,r.side,r.n,r.viol,r.bad,r.today,r.last? new Date(r.last).toLocaleString('en-GB'):'',r.dists.join('، ')])];
+    const s2=[['الاسم','الصفة','التاريخ والوقت','النوع','المحافظة','الحي','رقم الحصر','رقم العداد','النتيجة','نوع المخالفة','المخالف','الإحداثية','الملاحظات'],
       ...rows.flatMap(r=>r.list.map(v=>[r.name,r.side,v.created_at? new Date(v.created_at).toLocaleString('en-GB'):v.visit_date,v.rec_kind||'معاينة',v.governorate||'',v.district||'',v.hesr_no||'',v.meter_no||'',v.result||'',(v.viol&&v.viol.type)||'',v.viol? [v.viol.known,v.viol.name].filter(Boolean).join(' — '):'',v.lat? v.lat+','+v.lng:'',v.notes||'']))];
     [[s1,'ملخص المراقبين'],[s2,'الرصدات']].forEach(([a,n])=>{ const ws=XLSX.utils.aoa_to_sheet(a); ws['!cols']=a[0].map(()=>({wch:18})); XLSX.utils.book_append_sheet(wb,ws,n); });
     const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}); saveBlob(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), `رصدات_المراقبين_${(f||'')}_${(t||'')}.xlsx`); };
@@ -2232,7 +2234,7 @@ function paginateReport(root, PAGE_W=718, PAGE_H=1035, FOOT=26){
 }
 /* حفظ الملف في «التنزيلات»: الجوال (خاصة الآيفون) يرفض التنزيل إذا تأخر تجهيز الملف بعد الضغطة،
    فنعرض زر «تنزيل الملف» يضغطه المستخدم ويحفظ الملف مباشرة */
-const APP_VER='2027.01.01-2';
+const APP_VER='2027.01.02-1';
 /* ===== رفع الملفات الكبيرة على دفعات (TUS) — يكمل من حيث توقف لو انقطع النت ===== */
 const TUS_CHUNK=6*1024*1024;
 async function tusUpload(path, blob, contentType, o){ o=o||{};

@@ -63,7 +63,7 @@ const CONFIG={ SUPABASE_URL:'https://hdahvjrtpmkoaqyhccfy.supabase.co', SUPABASE
 const R_OK='لا يوجد تعدي', R_BAD='يوجد تعدي', R_REM='تمت الإزالة';
 const VIOL_ACTIONS=['إزالة التعدي','فصل الخدمة','إنذار المخالف','تحرير محضر ضبط','رفع للمعالجة','تصوير وتوثيق فقط'];
 const VIOL_TYPES=['توصيلة غير نظامية (بدون عداد)','ربط مباشر قبل العداد','تجاوز العداد (Bypass)','العبث بالعداد أو أختامه','إعادة التوصيل بعد الفصل','استخدام مضخة على الشبكة مباشرة','تعدٍ على خط أو محبس الشبكة','تسريب ناتج عن تعدٍ','أخرى'];
-const FIELD_ROLES=['inspector','contractor'], ROLE_NAMES={inspector:'مراقب ميداني (الشركة)',contractor:'مراقب المقاول',admin:'مدير المبادرة',editor:'مدخل بيانات',viewer:'اطلاع ومتابعة'};
+const FIELD_ROLES=['inspector','contractor'], ROLE_NAMES={inspector:'مراقب ميداني (الشركة)',contractor:'مراقب المقاول',admin:'مدير النظام',editor:'مدخل بيانات',viewer:'اطلاع ومتابعة'};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>crypto.randomUUID? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});
@@ -554,7 +554,7 @@ function recText(r){ const V=r.viol||{}; const L=[];
   if(r.leak===true) L.push('التسريب: يوجد'); if(r.valve) L.push(`المحبس: ${r.valve}`); if(r.meter_condition) L.push(`حالة العداد: ${r.meter_condition}`); if(r.property) L.push(`العقار: ${r.property}`);
   const free=String(r.notes||'').split(' · ').filter(x=>!/^(رقم المخالفة|مخالفة|الوصف|المخالف|الإجراء):/.test(x)).join(' · '); if(free) L.push(`ملاحظات: ${free}`);
   if(r.lat) L.push(`الموقع: https://maps.google.com/?q=${r.lat},${r.lng}`);
-  const d=new Date(r.created_at||Date.now()); L.push(`المراقب: ${r.owner_name||''} · ${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`);
+  const d=new Date(r.created_at||Date.now()); L.push(`${({admin:'مدير النظام',editor:'مدخل بيانات',contractor:'مراقب المقاول',inspector:'مراقب الشركة'})[r.role]||'المراقب'}: ${r.owner_name||''} · ${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`);
   return L.join('\n'); }
 async function copyRecText(r){ try{ await navigator.clipboard.writeText(recText(r)); toast('انتسخ النص ✓ الصقه في القروب'); }catch(e){ toast('تعذر النسخ'); } }
 const SHARE_MAX_MB=95;
@@ -603,7 +603,7 @@ async function sendOne(r){
   const row={ id:r.id, visit_date:r.visit_date, governorate:r.governorate, district:r.district, contractor: r.role==='contractor'? r.owner_name : null,
     hesr_no:r.hesr_no||null, meter_no:r.meter_no||null, account_no:r.account_no||null, meter_reading:r.meter_reading||null, lat:r.lat, lng:r.lng, coords_ok:true,
     location_url:`https://maps.google.com/?q=${r.lat},${r.lng}`, valve:r.valve||null, meter_condition:r.meter_condition||null, property:r.property||null, result:r.result, leak:r.leak,
-    notes:r.notes||null, raw_text:`رصد ميداني من التطبيق · ${r.owner_name} (${ROLE_NAMES[r.role]||r.role}) · ${r.loc_src==='paste'?'الموقع: إحداثية ملصقة يدوياً':r.loc_src==='map'?'الموقع: محدد من الخريطة':'دقة الموقع ±'+r.gps_acc+' م'}`, created_by:r.owner_name, created_at:r.created_at,
+    notes:r.notes||null, raw_text:`رصد ميداني من التطبيق · ${r.owner_name} (${({admin:'مدير النظام',editor:'مدخل بيانات',contractor:'مراقب المقاول',inspector:'مراقب الشركة'})[r.role]||r.role}) · ${r.loc_src==='paste'?'الموقع: إحداثية ملصقة يدوياً':r.loc_src==='map'?'الموقع: محدد من الخريطة':'دقة الموقع ±'+r.gps_acc+' م'}`, created_by:r.owner_name, created_at:r.created_at,
     source:'field', rec_kind:r.rec_kind, viol:r.viol, gps_acc:r.gps_acc, owner:r.owner };
   if(!r.visit_ok){
     let q=await sb.from('survey_visits').insert(row);
@@ -652,7 +652,7 @@ async function syncAll(manual){
 }
 setInterval(()=>syncAll(), 45000);
 /* تحديث تلقائي: إذا نزلت نسخة جديدة من التطبيق يعيد التحميل */
-const APP_VER='2027.01.01-f9';
+const APP_VER='2027.01.02-f1';
 async function checkVer(){ if(!navigator.onLine || $('#save')) return; try{ const t=await (await fetch('index.html?ts='+Date.now(),{cache:'no-store'})).text(); const m=t.match(/APP_VER='([^']+)'/); if(m && m[1]!==APP_VER) location.reload(); }catch(e){} }
 setTimeout(checkVer,3000); setInterval(checkVer,5*60*1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkVer(); });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
